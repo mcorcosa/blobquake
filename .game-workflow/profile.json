@@ -8,6 +8,8 @@
     "docs/DECISIONS.md",
     "docs/QUESTIONS.md",
     "package.json",
+    "../docs/handoffs/2026-12-19-blobquake-jewel-lighting.md",
+    "../docs/handoffs/2026-12-19-blobquake-protected-spawn-push.md",
     "../docs/handoffs/2026-12-19-blobquake-protected-spawn.md",
     "../docs/handoffs/2026-12-19-blobquake-short-guide-spectacle.md",
     "../docs/handoffs/2026-12-19-blobquake-v2-main-push.md",
@@ -45,5 +47,5 @@
     "manager": "01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1",
     "librarian": "01a28e55-45e8-7740-80de-efa81aa28d17"
   },
-  "notes": "19 December 2026: PM accepted local V2 protected spawn at http://localhost:4178 (MP3D-023). Short guide shows first trajectory change only; visible protected circle pulses near other blobs and supports displaced legal next-creature placement after settle. Loss only if no legal fit remains. Closest-center algorithm, exact footprint handling, radius 1.55, amber pulse and nine full straight dots are local implementation choices. Latest spectacle, scoring, Ultimate and discovery rules retained. Owner feel/fit difficulty, physical phone, dense play and audible mix remain open. Owner authorized commit/push; verification pending at record cutoff, exact evidence to workspace docs/handoffs/2026-12-19-blobquake-protected-spawn-push.md. Earlier hosted V2 d8cf48c/run 50510126558 and V1 e256fa4/run 50497135893 are historical publication evidence. Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions show current status. See docs/README.md and docs/QUESTIONS.md. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
+  "notes": "19 December 2026: PM accepted local V2 jewel-lighting at http://localhost:4178 following owner request to refine graphics and commit/push again. Rich jewel gel, compact stylized contact light, continuous teal felt, polished rails and compact HUD are local visual choices awaiting owner feel approval. MP3D-023 protected spawn and first-turn aim, spectacle, scoring, Ultimate and discoveries remain unchanged. Owner visual/difficulty feel, actual phone GPU/readability and audible mix remain open. Publication authorized, verification pending at cutoff; exact evidence to workspace docs/handoffs/2026-12-19-blobquake-jewel-lighting-push.md. Previous verified protected-spawn release 15abac7/run 50514106231 matched hosted/local HTML/JS/CSS. Earlier d8cf48c and e256fa4 are historical. See docs/README.md, docs/QUESTIONS.md, Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
 }

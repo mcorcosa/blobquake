@@ -62,10 +62,10 @@ export function ballColor(value) {
   return value === 4096 ? '#ffc848' : evolution(value).color;
 }
 
-function box(scene, width, height, depth, corner, color, x, y, z) {
+function box(scene, width, height, depth, corner, color, x, y, z, roughness = .32) {
   const mesh = new THREE.Mesh(
     new RoundedBoxGeometry(width, height, depth, 3, corner),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.72 }),
+      new THREE.MeshPhysicalMaterial({ color, roughness, metalness: .08, clearcoat: .56, clearcoatRoughness: .22 }),
   );
   mesh.position.set(x, y, z);
   scene.add(mesh);
@@ -77,9 +77,26 @@ function radialTexture() {
   canvas.width = canvas.height = 128;
   const ctx = canvas.getContext('2d');
   const gradient = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
-  gradient.addColorStop(0, 'rgba(0,0,0,0.62)');
-  gradient.addColorStop(0.45, 'rgba(0,0,0,0.34)');
+  gradient.addColorStop(0, 'rgba(1,9,18,0.82)');
+  gradient.addColorStop(0.36, 'rgba(2,13,23,0.58)');
+  gradient.addColorStop(0.70, 'rgba(2,13,23,0.18)');
   gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(canvas);
+}
+
+function causticTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gradient.addColorStop(0, 'rgba(255,255,255,0.15)');
+  gradient.addColorStop(.37, 'rgba(255,255,255,0.30)');
+  gradient.addColorStop(.51, 'rgba(255,255,255,0.86)');
+  gradient.addColorStop(.64, 'rgba(255,255,255,0.36)');
+  gradient.addColorStop(.83, 'rgba(255,255,255,0.035)');
+  gradient.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 128, 128);
   return new THREE.CanvasTexture(canvas);
@@ -90,26 +107,28 @@ function floorTexture() {
   canvas.width = 512;
   canvas.height = 1024;
   const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(235, 480, 35, 256, 512, 650);
-  gradient.addColorStop(0, '#175c85');
-  gradient.addColorStop(.7, '#0f4e76');
-  gradient.addColorStop(1, '#083c68');
+  const gradient = ctx.createRadialGradient(235, 420, 40, 256, 530, 660);
+  gradient.addColorStop(0, '#247e6b');
+  gradient.addColorStop(.54, '#176a5d');
+  gradient.addColorStop(1, '#0b4847');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 512, 1024);
-  for (let y = 0; y < 1024; y += 86) {
-    for (let x = (y / 86 % 2) * -51; x < 512; x += 103) {
-      ctx.strokeStyle = '#102f5722';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(x + 2, y + 2, 100, 83, 9);
-      ctx.stroke();
-      ctx.strokeStyle = '#7ce4f00d';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(x + 8, y + 82);
-      ctx.lineTo(x + 95, y + 82);
-      ctx.stroke();
-    }
+  // Fine seeded felt nap stays continuous across the table and never consumes gameplay RNG.
+  const felt = ctx.getImageData(0, 0, 512, 1024);
+  let seed = 0x7d492a17;
+  for (let i = 0; i < felt.data.length; i += 4) {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    const grain = ((seed >>> 0) / 4294967296 - .5) * 7;
+    for (let channel = 0; channel < 3; channel++) felt.data[i + channel] += grain;
+  }
+  ctx.putImageData(felt, 0, 0);
+  for (const [x0, y0, x1, y1] of [[0, 0, 36, 0], [512, 0, 476, 0], [0, 0, 0, 48], [0, 1024, 0, 976]]) {
+    const edge = ctx.createLinearGradient(x0, y0, x1, y1);
+    edge.addColorStop(0, 'rgba(0,12,23,.66)');
+    edge.addColorStop(.34, 'rgba(0,16,24,.25)');
+    edge.addColorStop(1, 'rgba(0,16,24,0)');
+    ctx.fillStyle = edge;
+    ctx.fillRect(0, 0, 512, 1024);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -122,13 +141,13 @@ function studioTexture() {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const ambient = ctx.createLinearGradient(0, 0, 0, 256);
-  ambient.addColorStop(0, '#7197b0');
-  ambient.addColorStop(.38, '#294f74');
-  ambient.addColorStop(1, '#0e284c');
+  ambient.addColorStop(0, '#477a9a');
+  ambient.addColorStop(.38, '#244c6f');
+  ambient.addColorStop(1, '#081d36');
   ctx.fillStyle = ambient;
   ctx.fillRect(0, 0, 512, 256);
-  for (const [x, y, w, h] of [[97, 51, 65, 24], [380, 75, 35, 45], [237, 36, 90, 12]]) {
-    ctx.fillStyle = '#fffef3';
+  for (const [x, y, w, h, color] of [[97, 45, 59, 15, '#fff8e6'], [380, 75, 24, 53, '#b8efff'], [237, 29, 86, 10, '#e8ffff']]) {
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 5);
     ctx.fill();
@@ -153,7 +172,7 @@ export class PoolView {
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.environment = pmrem.fromEquirectangular(environment);
     this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 1.05;
+    this.scene.environmentIntensity = .92;
     environment.dispose();
     pmrem.dispose();
     this.canvas = this.renderer.domElement;
@@ -174,6 +193,8 @@ export class PoolView {
     this.shadowMaterial = new THREE.MeshBasicMaterial({
       map: radialTexture(), transparent: true, depthWrite: false,
     });
+    this.causticMap = causticTexture();
+    this.causticMaterials = new Map();
     this.ballMeshes = new Map();
     this.rollStates = new Map();
     this.effects = [];
@@ -210,14 +231,14 @@ export class PoolView {
   }
 
   addLighting() {
-    this.scene.add(new THREE.HemisphereLight(0xe5fcff, 0x274876, 1.15));
-    const key = new THREE.DirectionalLight(0xfff0d7, 2.8);
+    this.scene.add(new THREE.HemisphereLight(0xe5fcff, 0x28436f, .86));
+    const key = new THREE.DirectionalLight(0xfff2db, 2.05);
     key.position.set(-6, 10, -3);
     this.scene.add(key);
-    const fill = new THREE.DirectionalLight(0x86e7fc, 1.0);
+    const fill = new THREE.DirectionalLight(0x9deaf8, .68);
     fill.position.set(5, 5, 7);
     this.scene.add(fill);
-    const rim = new THREE.DirectionalLight(0xb9f9ff, 1.15);
+    const rim = new THREE.DirectionalLight(0xa6e8ff, 1.18);
     rim.position.set(5, 7, -8);
     this.scene.add(rim);
   }
@@ -236,13 +257,13 @@ export class PoolView {
     this.scene.add(shadow);
 
     // A thick molded apron, inset front panel and layered lip give the table depth.
-    box(this.scene, outerWidth - 0.25, 0.24, outerLength - 0.25, 0.12, '#081d45', 0, -1.53, 0);
-    box(this.scene, outerWidth - 0.12, 0.28, outerLength - 0.12, 0.14, '#115486', 0, -1.34, 0);
-    box(this.scene, outerWidth, 1.24, outerLength, 0.25, '#176a9b', 0, -0.75, 0);
-    box(this.scene, outerWidth - 0.75, 0.68, 0.1, 0.05, '#0f4475', 0, -0.81, outerLength / 2);
-    box(this.scene, outerWidth - 0.7, 0.13, 0.12, 0.055, '#efbc45', 0, -1.18, outerLength / 2);
-    box(this.scene, outerWidth - 0.08, 0.18, outerLength - 0.08, 0.07, '#2badc1', 0, -0.12, 0);
-    box(this.scene, width + 0.06, 0.12, length + 0.06, 0.055, '#13658d', 0, -0.052, 0);
+    box(this.scene, outerWidth - 0.25, 0.24, outerLength - 0.25, 0.12, '#081936', 0, -1.53, 0, .45);
+    box(this.scene, outerWidth - 0.12, 0.28, outerLength - 0.12, 0.14, '#243e77', 0, -1.34, 0);
+    box(this.scene, outerWidth, 1.24, outerLength, 0.25, '#284c8a', 0, -0.75, 0, .36);
+    box(this.scene, outerWidth - 0.75, 0.68, 0.1, 0.05, '#102c60', 0, -0.81, outerLength / 2);
+    box(this.scene, outerWidth - 0.7, 0.13, 0.12, 0.055, '#9d925e', 0, -1.18, outerLength / 2, .30);
+    box(this.scene, outerWidth - 0.08, 0.18, outerLength - 0.08, 0.07, '#426cb2', 0, -0.12, 0, .25);
+    box(this.scene, width + 0.06, 0.12, length + 0.06, 0.055, '#145e50', 0, -0.052, 0, .65);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length),
       new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: .8 }));
     floor.rotation.x = -Math.PI / 2;
@@ -250,33 +271,32 @@ export class PoolView {
     this.scene.add(floor);
 
     for (const sign of [-1, 1]) {
-      box(this.scene, 0.34, 0.52, outerLength - 0.24, 0.15, '#0a668f', sign * (halfWidth + 0.405), 0.25, 0);
-      box(this.scene, outerWidth - 0.17, 0.52, 0.34, 0.15, '#0a668f', 0, 0.25, sign * (halfLength + 0.405));
+      box(this.scene, 0.34, 0.52, outerLength - 0.24, 0.15, '#385aa1', sign * (halfWidth + 0.405), 0.25, 0, .25);
+      box(this.scene, outerWidth - 0.17, 0.52, 0.34, 0.15, '#385aa1', 0, 0.25, sign * (halfLength + 0.405), .25);
       const sideSegment = length / 7;
       for (let i = 0; i < 7; i++) {
-        const color = i === 1 || i === 5 ? '#e5b63b' : '#26abc3';
-        box(this.scene, 0.31, 0.43, sideSegment - .025, 0.115, color,
+        box(this.scene, 0.31, 0.43, sideSegment - .025, 0.115, '#25c6ad',
           sign * (halfWidth + 0.155), 0.17, -halfLength + sideSegment * (i + .5));
       }
       const endSegment = (width + .5) / 4;
       for (let i = 0; i < 4; i++) {
-        const color = i === 0 || i === 3 ? '#e5b63b' : '#26abc3';
-        box(this.scene, endSegment - .022, 0.43, 0.31, 0.115, color,
+        box(this.scene, endSegment - .022, 0.43, 0.31, 0.115, '#25c6ad',
           -(width + .5) / 2 + endSegment * (i + .5), 0.17, sign * (halfLength + 0.155));
       }
     }
 
-    const inlayGeometry = new THREE.BoxGeometry(0.13, 0.025, 0.13);
-    const inlayMaterial = new THREE.MeshStandardMaterial({ color: '#ffe69a', roughness: 0.35 });
+    const inlayGeometry = new THREE.BoxGeometry(.115, 0.025, .115);
+    const inlayMaterial = new THREE.MeshStandardMaterial({ color: '#daeaff', roughness: .38, metalness: .24 });
+    const goldInlayMaterial = new THREE.MeshStandardMaterial({ color: '#f1d38d', roughness: .32, metalness: .40 });
     for (const sign of [-1, 1]) {
-      for (let z = -5; z <= 5; z += 2) {
+      for (const z of [-4.8, -2.4, 0, 2.4, 4.8]) {
         const mark = new THREE.Mesh(inlayGeometry, inlayMaterial);
         mark.position.set(sign * (halfWidth + 0.39), tableStyle.railTop + 0.013, z);
         mark.rotation.y = Math.PI / 4;
         this.scene.add(mark);
       }
       for (const x of [-2, 0, 2]) {
-        const mark = new THREE.Mesh(inlayGeometry, inlayMaterial);
+        const mark = new THREE.Mesh(inlayGeometry, x === 0 ? goldInlayMaterial : inlayMaterial);
         mark.position.set(x, tableStyle.railTop + 0.013, sign * (halfLength + 0.39));
         mark.rotation.y = Math.PI / 4;
         this.scene.add(mark);
@@ -380,8 +400,19 @@ export class PoolView {
     root.add(creature.rolling);
     const shadow = new THREE.Mesh(this.plane, this.shadowMaterial);
     shadow.rotation.x = -Math.PI / 2;
-    this.scene.add(root, shadow);
-    return { root, ...creature, shadow };
+    shadow.renderOrder = -3;
+    if (!this.causticMaterials.has(value)) {
+      const { color, light } = evolution(value);
+      this.causticMaterials.set(value, new THREE.MeshBasicMaterial({
+        map: this.causticMap, color: new THREE.Color(color).lerp(new THREE.Color(light), .06),
+        transparent: true, opacity: .82, depthWrite: false, toneMapped: false, clippingPlanes: this.arenaClip,
+      }));
+    }
+    const caustic = new THREE.Mesh(this.plane, this.causticMaterials.get(value));
+    caustic.rotation.x = -Math.PI / 2;
+    caustic.renderOrder = -2;
+    this.scene.add(root, shadow, caustic);
+    return { root, ...creature, shadow, caustic };
   }
 
   trackMotion(balls) {
@@ -452,14 +483,14 @@ export class PoolView {
     const live = new Set(balls.map(ball => ball.id));
     for (const [id, meshes] of this.ballMeshes) {
       if (live.has(id)) continue;
-      this.scene.remove(meshes.root, meshes.shadow);
+      this.scene.remove(meshes.root, meshes.shadow, meshes.caustic);
       disposeBlobMesh(meshes);
       this.ballMeshes.delete(id);
     }
     for (const ball of balls) {
       if (!this.ballMeshes.has(ball.id)) this.ballMeshes.set(ball.id, this.createBallMeshes(ball.value));
       const meshes = this.ballMeshes.get(ball.id);
-      const { root, rolling, shadow } = meshes;
+      const { root, rolling, shadow, caustic } = meshes;
       const effect = this.effects.find(effect => effect.event.id === ball.id);
       const phase = effect ? Math.min(1, effect.age / effect.reward.growthDuration) : 1;
       const eased = phase * phase * (3 - 2 * phase);
@@ -485,9 +516,12 @@ export class PoolView {
       root.scale.setScalar(radius);
       rolling.quaternion.copy(state.orientation);
       root.position.set(ball.x, radius * state.support, ball.z);
-      shadow.position.set(ball.x + ball.radius * .20, .014, ball.z + ball.radius * .14);
+      shadow.position.set(ball.x + radius * .15, .014, ball.z + radius * .17);
       shadow.rotation.set(-Math.PI / 2, 0, motion.yaw);
-      shadow.scale.set(radius * 2.7, radius * (2.65 + Math.max(0, motion.along - 1) * .55), 1);
+      shadow.scale.set(radius * 2.9, radius * (2.75 + Math.max(0, motion.along - 1) * .55), 1);
+      caustic.position.set(ball.x - radius * .04, .016, ball.z + radius * .18);
+      caustic.rotation.set(-Math.PI / 2, 0, motion.yaw);
+      caustic.scale.set(radius * 2.75, radius * (2.36 + Math.max(0, motion.along - 1) * .63), 1);
     }
   }
 
@@ -660,7 +694,7 @@ export class PoolView {
 
   clear() {
     for (const meshes of this.ballMeshes.values()) {
-      this.scene.remove(meshes.root, meshes.shadow);
+      this.scene.remove(meshes.root, meshes.shadow, meshes.caustic);
       disposeBlobMesh(meshes);
     }
     this.ballMeshes.clear();

@@ -137,15 +137,15 @@ function eye(ctx, x, y, openness, pupil, tiny, skin) {
   socket.addColorStop(1, colorMix(skin, '#17243a', .40));
   ellipse(ctx, x + 1, y + 2, 46, height + 3, socket);
   const light = ctx.createRadialGradient(x - 13, y - 13, 5, x, y + 5, 58);
-  light.addColorStop(0, '#ffffff');
-  light.addColorStop(.74, '#fff3d4');
-  light.addColorStop(1, colorMix('#ddcaa9', skin, .21));
+  light.addColorStop(0, '#fff9e9');
+  light.addColorStop(.68, '#f3e5c4');
+  light.addColorStop(1, colorMix('#bfa98a', skin, .20));
   ellipse(ctx, x, y, 44, height, light);
   const pupilX = x + pupil * 43;
   const pupilY = y + (tiny ? 2 : 5);
-  const pupilRadius = tiny ? 11 : 17;
-  ellipse(ctx, pupilX, pupilY, pupilRadius, Math.min(height - 2, pupilRadius + 1), '#152039');
-  ellipse(ctx, pupilX - 5, pupilY - 5, 4, 4, '#ffffff');
+  const pupilRadius = tiny ? 12 : 19;
+  ellipse(ctx, pupilX, pupilY, pupilRadius, Math.min(height - 2, pupilRadius + 1), '#0a1427');
+  ellipse(ctx, pupilX - 6, pupilY - 6, 4, 4, '#fff9e6');
 }
 
 function mouthPath(ctx, shape) {
@@ -186,16 +186,16 @@ function drawMouth(ctx, spec, skin) {
   ctx.lineWidth = 13;
   ctx.stroke();
   const cavity = ctx.createLinearGradient(0, 130, 0, 240);
-  cavity.addColorStop(0, colorMix('#210e29', skin, .06));
-  cavity.addColorStop(.57, colorMix('#4b1631', skin, .10));
-  cavity.addColorStop(1, '#80283e');
+  cavity.addColorStop(0, colorMix('#10091d', skin, .025));
+  cavity.addColorStop(.57, colorMix('#301026', skin, .045));
+  cavity.addColorStop(1, '#661e39');
   ctx.fillStyle = cavity;
   ctx.fill();
   ctx.save();
   ctx.clip();
   const tongue = ctx.createLinearGradient(0, 198, 0, 243);
-  tongue.addColorStop(0, '#ff7989');
-  tongue.addColorStop(1, '#c63161');
+  tongue.addColorStop(0, '#ff7381');
+  tongue.addColorStop(1, '#b91f50');
   ellipse(ctx, 128, 236, 65, 36, tongue);
   const teethY = spec.mouth === 'frown' ? 176 : spec.mouth === 'worry' || spec.mouth === 'grit' ? 168 : 140;
   const teethX = spec.teeth === 1 ? [134] : [92, 136];
@@ -223,8 +223,8 @@ export function drawFace(value, reaction = 'idle') {
   eye(ctx, 189, 83, spec.eyes[1], spec.pupil, tiny, blob.color);
   for (const [i, x] of [67, 189].entries()) {
     const slope = spec.brows[i] * 43;
-    line(ctx, colorMix(blob.color, '#14243b', .72), 15, x - 34, 26 - slope, x + 34, 26 + slope);
-    line(ctx, colorMix(blob.color, '#14243b', .90), 8, x - 32, 24 - slope, x + 32, 24 + slope);
+    line(ctx, colorMix(blob.color, '#0a1427', .83), 16, x - 34, 26 - slope, x + 34, 26 + slope);
+    line(ctx, colorMix(blob.color, '#0a1427', .96), 9, x - 32, 24 - slope, x + 32, 24 + slope);
   }
   drawMouth(ctx, spec, blob.color);
   for (const x of [19, 237]) {
@@ -261,7 +261,7 @@ function skinTextures(value, reaction) {
   const key = value + ':' + reaction;
   if (!skinMaps.has(key)) {
     const blob = evolution(value);
-    const base = colorMix(blob.color, blob.light, .10);
+    const base = '#' + new THREE.Color(blob.color).multiplyScalar(.88).getHexString();
     const rgb = [1, 3, 5].map(i => parseInt(base.slice(i, i + 2), 16));
     const pixels = drawFace(value, reaction).getContext('2d').getImageData(0, 0, 256, 256).data;
     const colorCanvas = document.createElement('canvas');
@@ -280,7 +280,7 @@ function skinTextures(value, reaction) {
       }
       colors.data[dest + 3] = 255;
       materials.data[dest] = 255 - 227 * amount;
-      materials.data[dest + 1] = 17 + 65 * amount;
+      materials.data[dest + 1] = 13 + 125 * amount;
       materials.data[dest + 2] = materials.data[dest + 3] = 255;
     }
     colorContext.putImageData(colors, 0, 0);
@@ -300,11 +300,12 @@ function bodyMaterial(value) {
     const { map, surfaceMap } = skinTextures(value, 'idle');
     bodyMaterials.set(value, new THREE.MeshPhysicalMaterial({
       color: '#ffffff', map, roughness: 1, roughnessMap: surfaceMap,
-      transmissionMap: surfaceMap, metalness: 0, clearcoat: 1,
-      clearcoatRoughness: .68, clearcoatRoughnessMap: surfaceMap,
-      transmission: .74, thickness: .70, ior: 1.37,
-      attenuationColor: color, attenuationDistance: .74,
-      emissive: '#ffffff', emissiveMap: map, emissiveIntensity: .16, envMapIntensity: 1.5,
+      transmissionMap: surfaceMap, metalness: 0, clearcoat: 1, clearcoatMap: surfaceMap,
+      clearcoatRoughness: .75, clearcoatRoughnessMap: surfaceMap,
+      transmission: .82, thickness: .84, ior: 1.41,
+      attenuationColor: color, attenuationDistance: .60,
+      emissive: '#ffffff', emissiveMap: map, emissiveIntensity: .24, envMapIntensity: 1.12,
+      specularIntensity: .80,
     }));
   }
   return bodyMaterials.get(value);
@@ -312,22 +313,22 @@ function bodyMaterial(value) {
 
 function sheenMaterial(value) {
   if (!sheenMaterials.has(value)) {
+    const coreTint = new THREE.Color(evolution(value).color);
+    coreTint.multiplyScalar(1.10 / Math.max(coreTint.r, coreTint.g, coreTint.b));
     sheenMaterials.set(value, new THREE.ShaderMaterial({
       uniforms: {
         tint: { value: new THREE.Color(evolution(value).light) },
-        coreTint: { value: new THREE.Color(evolution(value).color) },
+        coreTint: { value: coreTint },
         skinSurface: { value: skinTextures(value, 'idle').surfaceMap },
       },
       vertexShader: gelVertexShader + `
         varying vec3 surfaceNormal;
         varying vec3 eyeDirection;
-        varying float belly;
         varying vec2 skinUV;
         void main() {
           vec4 positionView = modelViewMatrix * vec4(deformGelPoint(position), 1.0);
           surfaceNormal = normalize(normalMatrix * deformGelNormal(position, normal));
           eyeDirection = -positionView.xyz;
-          belly = clamp((-position.y + 0.1) * 1.25, 0.0, 1.0);
           skinUV = uv;
           gl_Position = projectionMatrix * positionView;
         }`,
@@ -337,39 +338,44 @@ function sheenMaterial(value) {
         uniform sampler2D skinSurface;
         varying vec3 surfaceNormal;
         varying vec3 eyeDirection;
-        varying float belly;
         varying vec2 skinUV;
+        float square(float x) { return x * x; }
         void main() {
           vec3 n = normalize(surfaceNormal);
           vec3 eye = normalize(eyeDirection);
-          vec3 light = normalize(vec3(-0.65, 0.65, 0.9));
-          vec3 halfway = normalize(light + eye);
-          float facing = max(dot(n, eye), 0.0);
-          // A broad colored rim with a softened silhouette edge, plus a
-          // separate white wet highlight so the face and color remain legible.
-          float rim = pow(1.0 - facing, 1.10) * smoothstep(0.02, 0.29, facing);
-          float shine = pow(max(dot(n, halfway), 0.0), 26.0);
-          float softShine = pow(max(dot(n, halfway), 0.0), 9.0);
-          // Two view-space softboxes put a smooth, wide reflection beside the face.
-          float leftPanel = exp(-pow((n.x + 0.62) * 5.5, 2.0) - pow((n.y - 0.37) * 3.2, 2.0));
-          float leftGlint = exp(-pow((n.x + 0.67) * 12.0, 2.0) - pow((n.y - 0.4) * 4.7, 2.0));
-          float rightPanel = exp(-pow((n.x - 0.67) * 9.0, 2.0) - pow((n.y - 0.28) * 5.5, 2.0));
-          float visiblePanel = smoothstep(0.10, 0.42, facing);
-          float coloredGlow = rim * 0.37 + belly * 0.22 + facing * 0.065;
-          float whiteGlow = shine * 0.45 + softShine * 0.09 +
-            (leftPanel * 0.45 + leftGlint * 0.25 + rightPanel * 0.25) * visiblePanel;
-          // Reflect the same wet light over the inlaid expression, but avoid
-          // letting the extra softbox pass burn out the pupils or dark cavity.
-          float pigment = smoothstep(0.10, 0.85, 1.0 - texture2D(skinSurface, skinUV).r);
-          coloredGlow *= mix(1.0, 0.32, pigment);
-          whiteGlow *= mix(1.0, 0.28, pigment);
-          float amount = coloredGlow + whiteGlow;
-          vec3 gel = mix(coreTint, tint, 0.20 + rim * 0.3);
-          vec3 lightColor = (gel * coloredGlow + vec3(1.0) * whiteGlow) / max(0.001, amount);
-          gl_FragColor = vec4(lightColor, min(0.88, amount));
+          float facing = clamp(dot(n, eye), 0.0, 1.0);
+          float rim = smoothstep(.28, .77, 1.0 - facing) * smoothstep(.02, .16, facing);
+          float edge = exp(-square((facing - .21) * 7.2)) * smoothstep(.025, .14, facing);
+          float lower = smoothstep(.12, .80, -n.y);
+          // A rich saturated interior with a luminous, refracted-looking rim
+          // and warm underside. The real physical transmissive skin remains beneath.
+          float upper = smoothstep(-.25, .80, n.y);
+          vec3 jewel = coreTint * (.83 + .18 * upper + .32 * rim + .39 * lower);
+          vec3 brilliant = mix(coreTint * 1.30, tint, .16 + .22 * lower);
+          jewel = mix(jewel, brilliant, clamp(rim * .75 + lower * .54, 0.0, 1.0));
+          vec3 hotEdge = mix(coreTint * 1.52, tint, .23 + .20 * lower);
+          jewel = mix(jewel, hotEdge, edge * (.76 + lower * .21));
+          // Narrow diagonal softbox streaks stay near the upper/side shoulders.
+          vec2 h = n.xy - vec2(-.52, .68);
+          float leftWet = exp(-square((h.x + h.y * .52) * 4.5) - square((h.y - h.x * .50) * 10.0));
+          float leftDot = exp(-square((n.x + .75) * 15.0) - square((n.y - .40) * 8.0));
+          float shoulderSoft = exp(-square((n.x + .45) * 4.0) - square((n.y - .73) * 6.0));
+          float rightWet = exp(-square((n.x - .73) * 13.0) - square((n.y - .23) * 6.0));
+          float bottomGlint = exp(-square((n.x - .23) * 8.0) - square((n.y + .83) * 11.0));
+          vec2 rimDirection = n.xy / max(.001, length(n.xy));
+          float crescent = exp(-square((facing - .43) * 12.0)) * smoothstep(.72, .95, dot(rimDirection, normalize(vec2(-.66, .75))));
+          float catchLight = exp(-square((facing - .24) * 17.0)) * smoothstep(.92, .99, dot(rimDirection, normalize(vec2(.83, -.56))));
+          float clearShoulder = smoothstep(.07, .27, facing);
+          float wet = clamp((leftWet * 1.05 + leftDot * .83 + shoulderSoft * .33 + rightWet * .68 + bottomGlint * .65 + crescent * 1.04 + catchLight * .84) * clearShoulder, 0.0, 1.0);
+          float pigment = smoothstep(.055, .75, 1.0 - texture2D(skinSurface, skinUV).r);
+          float bareGel = 1.0 - pigment;
+          wet *= bareGel * bareGel;
+          vec3 lightColor = mix(jewel, vec3(1.0, .98, .93), wet * .95);
+          float amount = bareGel * clamp(.65 + rim * .22 + lower * .12 + edge * .12 + wet * .42, 0.0, .97);
+          gl_FragColor = vec4(lightColor, amount);
           #include <colorspace_fragment>
         }`,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      transparent: true, depthWrite: false, toneMapped: false,
     }));
   }
   return sheenMaterials.get(value);
@@ -378,8 +384,9 @@ function sheenMaterial(value) {
 function bubbleMaterial(value) {
   if (!bubbleMaterials.has(value)) {
     bubbleMaterials.set(value, new THREE.MeshPhysicalMaterial({
-      color: evolution(value).light, roughness: .07, clearcoat: 1, transmission: .48,
-      thickness: .12, ior: 1.35, emissive: evolution(value).color, emissiveIntensity: .12,
+      color: evolution(value).color, roughness: .12, clearcoat: 1, transmission: .78,
+      thickness: .16, ior: 1.31, attenuationColor: evolution(value).color, attenuationDistance: .32,
+      emissive: evolution(value).color, emissiveIntensity: .19,
     }));
   }
   return bubbleMaterials.get(value);
@@ -440,6 +447,7 @@ export function updateBlobFace(meshes, value, reaction) {
   meshes.face.material.emissiveMap = next.map;
   meshes.face.material.roughnessMap = next.surfaceMap;
   meshes.face.material.transmissionMap = next.surfaceMap;
+  meshes.face.material.clearcoatMap = next.surfaceMap;
   meshes.face.material.clearcoatRoughnessMap = next.surfaceMap;
   meshes.sheen.material.uniforms.skinSurface.value = next.surfaceMap;
   const geometry = bodyGeometry(value, reaction);
@@ -474,10 +482,18 @@ export function drawBlobIcon(canvas, value, revealed = true) {
   canvas.width = canvas.height = 112;
   const ctx = canvas.getContext('2d');
   const cx = 56, cy = 57;
+  if (revealed) {
+    const glow = ctx.createRadialGradient(cx, 98, 3, cx, 98, 46);
+    glow.addColorStop(0, color + 'bb');
+    glow.addColorStop(.72, color + '35');
+    glow.addColorStop(1, color + '00');
+    ellipse(ctx, cx, 98, 45, 12, glow);
+  }
   const bodyFill = ctx.createRadialGradient(cx - 14, cy - 22, 2, cx + 3, cy + 5, 47);
-  bodyFill.addColorStop(0, revealed ? light : '#526b87');
-  bodyFill.addColorStop(.57, revealed ? color : '#344c6b');
-  bodyFill.addColorStop(1, revealed ? '#165277' : '#203650');
+  bodyFill.addColorStop(0, revealed ? colorMix(color, light, .62) : '#48647d');
+  bodyFill.addColorStop(.47, revealed ? color : '#2c455d');
+  bodyFill.addColorStop(.84, revealed ? colorMix(color, '#101e37', .50) : '#1a304a');
+  bodyFill.addColorStop(1, revealed ? colorMix(color, light, .42) : '#304a63');
   ctx.fillStyle = bodyFill;
   ctx.beginPath();
   ctx.moveTo(14, 58);
@@ -488,15 +504,32 @@ export function drawBlobIcon(canvas, value, revealed = true) {
   ctx.closePath();
   ctx.fill();
   if (revealed) {
+    ctx.strokeStyle = colorMix(color, light, .65);
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.save();
+    ctx.clip();
+    const innerGlow = ctx.createRadialGradient(cx + 2, 91, 4, cx + 2, 91, 43);
+    innerGlow.addColorStop(0, light + 'd0');
+    innerGlow.addColorStop(.46, color + '75');
+    innerGlow.addColorStop(1, color + '00');
+    ellipse(ctx, cx + 2, 91, 44, 37, innerGlow);
     ctx.drawImage(drawFace(value), cx - 33, cy - 25, 66, 54);
-    ctx.strokeStyle = 'rgba(255,255,255,.75)';
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,.87)';
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(22, 53);
-    ctx.quadraticCurveTo(27, 30, 44, 25);
+    ctx.moveTo(23, 45);
+    ctx.quadraticCurveTo(30, 28, 44, 23);
     ctx.stroke();
-    ellipse(ctx, 22, 78, 4, 4, '#ffffff70');
-    ellipse(ctx, 91, 74, 5, 5, '#ffffff70');
+    ctx.strokeStyle = light;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(29, 82);
+    ctx.quadraticCurveTo(47, 98, 69, 92);
+    ctx.stroke();
+    ellipse(ctx, 25, 71, 3, 3, '#ffffffb0');
+    ellipse(ctx, 88, 65, 3, 4, '#ffffffa0');
   }
 }
