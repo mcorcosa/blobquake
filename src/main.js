@@ -1,0 +1,159 @@
+import { PoolGame, config } from './game.js';
+import { PoolView, ballColor } from './presentation.js';
+import { MergeAudio } from './audio.js';
+
+const game = new PoolGame();
+const score = document.querySelector('#score');
+const nextBall = document.querySelector('#next-ball');
+const nextLabel = nextBall.querySelector('span');
+const status = document.querySelector('#status');
+const powerFill = document.querySelector('#power-fill');
+const gameOver = document.querySelector('#game-over');
+const endExplanation = document.querySelector('#end-explanation');
+const finalScore = document.querySelector('#final-score');
+const restart = document.querySelector('#restart');
+const soundToggle = document.querySelector('#sound-toggle');
+const host = document.querySelector('#canvas-host');
+const view = new PoolView(host);
+const audio = new MergeAudio();
+
+let drag = null;
+let aim = null;
+let lastPhase;
+let lastScore;
+let lastNext;
+
+function syncHud() {
+  if (game.score !== lastScore) {
+    score.value = String(game.score);
+    lastScore = game.score;
+  }
+
+  if (game.nextValue !== lastNext) {
+    nextBall.style.setProperty('--ball-color', ballColor(game.nextValue));
+    nextLabel.textContent = game.nextValue;
+    nextLabel.style.fontSize = game.nextValue >= 100 ? '12px' : '18px';
+    nextBall.setAttribute('aria-label', `Next ball: ${game.nextValue}`);
+    lastNext = game.nextValue;
+  }
+
+  if (game.phase !== lastPhase) {
+    view.canvas.classList.toggle('moving', game.phase !== 'ready');
+    gameOver.hidden = game.phase !== 'gameover';
+    if (game.phase === 'gameover') {
+      finalScore.textContent = game.score;
+      endExplanation.textContent = `The next ball (${game.nextValue}) needs the red shooting spot clear, even when there is space elsewhere on the table.`;
+      status.textContent = 'Shooting spot blocked';
+      restart.focus();
+    } else {
+      status.textContent = game.phase === 'moving' ? 'Balls rolling…' : 'Drag back to aim · Release to shoot';
+    }
+    lastPhase = game.phase;
+  }
+}
+
+function updateDrag(event) {
+  const target = view.worldPoint(event.clientX, event.clientY);
+  if (!target) return;
+  const dx = drag.start.x - target.x;
+  const dz = drag.start.z - target.z;
+  const distance = Math.hypot(dx, dz);
+  aim = distance >= config.minPullDistance ? {
+    dx: dx / distance,
+    dz: dz / distance,
+    power: Math.min(distance / config.maxPullDistance, 1),
+  } : null;
+  powerFill.style.width = `${(aim?.power ?? 0) * 100}%`;
+}
+
+function clearDrag() {
+  drag = null;
+  aim = null;
+  powerFill.style.width = '0%';
+  view.canvas.classList.remove('dragging');
+}
+
+view.canvas.addEventListener('pointerdown', event => {
+  if (drag || game.phase !== 'ready' || event.button !== 0) return;
+  audio.unlock();
+  const start = view.worldPoint(event.clientX, event.clientY);
+  if (!start) return;
+  event.preventDefault();
+  drag = { id: event.pointerId, start };
+  view.canvas.setPointerCapture(event.pointerId);
+  view.canvas.classList.add('dragging');
+});
+
+view.canvas.addEventListener('pointermove', event => {
+  if (drag?.id === event.pointerId) updateDrag(event);
+});
+
+view.canvas.addEventListener('pointerup', event => {
+  if (drag?.id !== event.pointerId) return;
+  audio.unlock();
+  updateDrag(event);
+  if (aim) game.shoot(aim.dx, aim.dz, aim.power);
+  clearDrag();
+  syncHud();
+});
+
+for (const eventName of ['pointercancel', 'lostpointercapture']) {
+  view.canvas.addEventListener(eventName, event => {
+    if (drag?.id === event.pointerId) clearDrag();
+  });
+}
+
+window.addEventListener('blur', clearDrag);
+
+function syncSoundToggle() {
+  soundToggle.setAttribute('aria-pressed', String(audio.muted));
+  soundToggle.setAttribute('aria-label', audio.muted ? 'Unmute merge sounds' : 'Mute merge sounds');
+}
+
+soundToggle.addEventListener('click', () => {
+  audio.setMuted(!audio.muted);
+  audio.unlock();
+  syncSoundToggle();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    clearDrag();
+    audio.stop();
+  }
+});
+
+restart.addEventListener('click', () => {
+  clearDrag();
+  audio.stop();
+  view.clear();
+  game.reset();
+  syncHud();
+});
+
+let previousTime = performance.now();
+let accumulatedTime = 0;
+
+function animate(now) {
+  const elapsed = Math.min((now - previousTime) / 1000, 0.1);
+  previousTime = now;
+  accumulatedTime += elapsed;
+
+  while (accumulatedTime >= config.fixedStep) {
+    if (game.phase === 'moving') {
+      game.step(config.fixedStep);
+      view.trackMotion(game.balls);
+    }
+    accumulatedTime -= config.fixedStep;
+  }
+
+  syncHud();
+  const mergeEvents = game.mergeEvents.splice(0);
+  audio.playMerges(mergeEvents);
+  view.render(game, aim, elapsed, mergeEvents);
+  requestAnimationFrame(animate);
+}
+
+syncHud();
+syncSoundToggle();
+requestAnimationFrame(animate);

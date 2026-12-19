@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#17243a">
+    <title>Merge Pool 3D</title>
+    <link rel="stylesheet" href="/src/style.css">
+    <script type="importmap">
+      { "imports": {
+        "three": "/node_modules/three/build/three.module.js",
+        "three/addons/": "/node_modules/three/examples/jsm/"
+      } }
+    </script>
+  </head>
+  <body>
+    <main class="game">
+      <header class="hud">
+        <div class="score-card">
+          <h1>MERGE POOL <span>3D</span></h1>
+          <div class="score-label">SCORE</div>
+          <output id="score" aria-label="Score">0</output>
+        </div>
+        <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Mute merge sounds" aria-pressed="false">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z"/>
+            <path class="sound-waves" d="M16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>
+            <path class="sound-slash" d="m3 3 18 18"/>
+          </svg>
+        </button>
+        <div class="next-card">
+          <div class="next-label">NEXT</div>
+          <div id="next-ball" class="next-ball" aria-label="Next ball: 2"><span>2</span></div>
+        </div>
+      </header>
+      <section id="playfield" class="playfield" aria-label="Pool table">
+        <div id="canvas-host" class="canvas-host"></div>
+        <div id="game-over" class="game-over" hidden>
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="end-title">
+            <h2 id="end-title">Shooting spot blocked</h2>
+            <p id="end-explanation">The upcoming ball needs the red shooting spot clear, even when there is space elsewhere on the table.</p>
+            <div class="final-score-label">FINAL SCORE</div>
+            <div id="final-score" class="final-score">0</div>
+            <button id="restart" type="button">Play again</button>
+          </div>
+        </div>
+      </section>
+      <footer class="footer">
+        <div id="power" class="power" aria-hidden="true"><div id="power-fill"></div></div>
+        <p id="status" aria-live="polite">Drag back to aim · Release to shoot</p>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
