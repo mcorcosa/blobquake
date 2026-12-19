@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { config, generateValue, PoolGame, radiusFor } from '../src/game.js';
+import { maxEvolution, roster, loadDiscoveries, saveDiscoveries } from '../src/roster.js';
 
 function settle(game) {
   for (let step = 0; step < 120 * 20 && game.phase === 'moving'; step++) {
@@ -213,4 +214,68 @@ test('shockwave-driven contact can merge another pair before the next spawn', ()
   assert.deepEqual(game.mergeEvents.map(event => event.value), [32, 4]);
   assert.equal(game.phase, 'ready');
   assert.equal(game.shockwaves.length, 0);
+});
+
+test('all eleven discoveries persist independently of run progression', () => {
+  const saved = new Map();
+  const storage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+  const game = new PoolGame({ onDiscover: discoveries => saveDiscoveries(storage, discoveries) });
+  assert.equal(roster.length, 11);
+  for (const { value } of roster.slice(0, -1)) {
+    seedMerge(game, value);
+    game.step();
+    assert.ok(game.discovered.has(value * 2));
+  }
+  assert.equal(game.highest, maxEvolution);
+  assert.equal(game.discovered.size, 11);
+  game.reset();
+  assert.equal(game.highest, 2);
+  assert.equal(game.nextValue, 2);
+  assert.equal(game.discovered.size, 11);
+  const reloaded = new PoolGame({ discovered: loadDiscoveries(storage) });
+  assert.equal(reloaded.discovered.size, 11);
+  assert.equal(reloaded.highest, 2);
+  assert.equal(generateValue(maxEvolution, () => .999), 1024);
+});
+
+test('two final evolutions vanish, score 4096 and send an arena-wide wave before endless play continues', () => {
+  const game = new PoolGame();
+  const far = game.createBall(2, 2.8, -5.7);
+  const near = game.createBall(8, 1.8, 0);
+  seedMerge(game, maxEvolution, [far, near]);
+  game.step();
+  const event = game.mergeEvents[0];
+  assert.equal(event.ultimate, true);
+  assert.equal(game.score, 4096);
+  assert.equal(game.highest, maxEvolution);
+  assert.equal(game.balls.length, 2);
+  assert.ok(game.balls.every(ball => ball.value < maxEvolution));
+  assert.ok(!game.discovered.has(4096));
+  assert.ok(event.shockwave.reach > Math.hypot(config.halfWidth, config.halfLength));
+  for (let i = 0; i < 80; i++) game.step();
+  assert.equal(game.phase, 'moving');
+  while (game.shockwaves.length) game.step();
+  assert.ok(event.shockwave.hitIds.has(far.id), 'arena corner gets a physical hit');
+  assert.ok(event.shockwave.hitIds.has(near.id));
+  assert.ok(Math.hypot(far.vx, far.vz) > 0);
+  assert.equal(far.reaction, 'terror');
+  settle(game);
+  assert.equal(game.phase, 'ready');
+  assert.ok(game.currentBall.value <= 1024);
+});
+
+test('real collision and shockwave create transient surprise and terror reactions', () => {
+  const game = new PoolGame();
+  const a = game.createBall(2, -.4, 0, 2, 0);
+  const b = game.createBall(4, .4, 0);
+  game.balls = [a, b];
+  game.phase = 'moving';
+  game.currentId = null;
+  game.step();
+  assert.equal(a.reaction, 'surprise');
+  assert.equal(b.reaction, 'surprise');
+  assert.ok(a.reactionFor > 0);
+  settle(game);
+  for (let i = 0; i < 100; i++) game.step();
+  assert.equal(a.reactionFor, 0);
 });

@@ -52,8 +52,17 @@ export class MergeAudio {
   playMerges(events) {
     if (this.muted || this.context?.state !== 'running') return;
 
-    for (const { value } of events) {
+    for (const { value, ultimate } of events) {
       const start = Math.max(this.context.currentTime + 0.008, this.nextStart);
+      if (ultimate) {
+        this.tone('triangle', 120, 45, start, .40, .15);
+        this.tone('sine', 210, 80, start + .02, .35, .10);
+        this.tone('triangle', 440, 660, start + .05, .26, .07);
+        this.tone('sine', 660, 880, start + .11, .33, .065);
+        this.tone('sine', 880, 1320, start + .20, .38, .045);
+        this.nextStart = start + .18;
+        continue;
+      }
       const strength = mergeStrength(value);
       const tier = Math.min(7, Math.log2(value) - 2);
       const pitch = 420 * 2 ** (tier / 6);

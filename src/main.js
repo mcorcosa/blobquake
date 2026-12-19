@@ -1,11 +1,18 @@
 import { PoolGame, config } from './game.js';
-import { PoolView, ballColor } from './presentation.js';
+import { PoolView } from './presentation.js';
 import { MergeAudio } from './audio.js';
+import { roster, evolution, loadDiscoveries, saveDiscoveries } from './roster.js';
+import { drawBlobIcon } from './blobs.js';
 
-const game = new PoolGame();
+let storage;
+try { storage = window.localStorage; } catch {}
+const game = new PoolGame({
+  discovered: loadDiscoveries(storage),
+  onDiscover: discoveries => saveDiscoveries(storage, discoveries),
+});
 const score = document.querySelector('#score');
 const nextBall = document.querySelector('#next-ball');
-const nextLabel = nextBall.querySelector('span');
+const tracker = document.querySelector('#tracker');
 const status = document.querySelector('#status');
 const powerFill = document.querySelector('#power-fill');
 const gameOver = document.querySelector('#game-over');
@@ -16,12 +23,22 @@ const soundToggle = document.querySelector('#sound-toggle');
 const host = document.querySelector('#canvas-host');
 const view = new PoolView(host);
 const audio = new MergeAudio();
+const trackerCells = roster.map(entry => {
+  const cell = document.createElement('div');
+  cell.className = 'tracker-cell';
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('role', 'img');
+  cell.append(canvas);
+  tracker.append(cell);
+  return { entry, cell, canvas };
+});
 
 let drag = null;
 let aim = null;
 let lastPhase;
 let lastScore;
 let lastNext;
+let lastDiscoveryCount = -1;
 
 function syncHud() {
   if (game.score !== lastScore) {
@@ -30,11 +47,19 @@ function syncHud() {
   }
 
   if (game.nextValue !== lastNext) {
-    nextBall.style.setProperty('--ball-color', ballColor(game.nextValue));
-    nextLabel.textContent = game.nextValue;
-    nextLabel.style.fontSize = game.nextValue >= 100 ? '12px' : '18px';
-    nextBall.setAttribute('aria-label', `Next ball: ${game.nextValue}`);
+    drawBlobIcon(nextBall, game.nextValue);
+    nextBall.setAttribute('aria-label', `Next creature: ${evolution(game.nextValue).name}`);
     lastNext = game.nextValue;
+  }
+
+  if (game.discovered.size !== lastDiscoveryCount) {
+    for (const { entry, cell, canvas } of trackerCells) {
+      const revealed = game.discovered.has(entry.value);
+      cell.classList.toggle('discovered', revealed);
+      canvas.setAttribute('aria-label', revealed ? entry.name : 'Undiscovered creature');
+      drawBlobIcon(canvas, entry.value, revealed);
+    }
+    lastDiscoveryCount = game.discovered.size;
   }
 
   if (game.phase !== lastPhase) {
@@ -42,11 +67,11 @@ function syncHud() {
     gameOver.hidden = game.phase !== 'gameover';
     if (game.phase === 'gameover') {
       finalScore.textContent = game.score;
-      endExplanation.textContent = `The next ball (${game.nextValue}) needs the red shooting spot clear, even when there is space elsewhere on the table.`;
+      endExplanation.textContent = 'The next creature needs the marked shooting spot clear, even when there is space elsewhere in the arena.';
       status.textContent = 'Shooting spot blocked';
       restart.focus();
     } else {
-      status.textContent = game.phase === 'moving' ? 'Balls rolling…' : 'Drag back to aim · Release to shoot';
+      status.textContent = game.phase === 'moving' ? 'Blobs rolling…' : 'Drag back to aim · Release to shoot';
     }
     lastPhase = game.phase;
   }
@@ -140,17 +165,16 @@ function animate(now) {
   accumulatedTime += elapsed;
 
   while (accumulatedTime >= config.fixedStep) {
-    if (game.phase === 'moving') {
-      game.step(config.fixedStep);
-      view.trackMotion(game.balls);
-    }
+    const moving = game.phase === 'moving';
+    game.step(config.fixedStep);
+    if (moving) view.trackMotion(game.balls);
     accumulatedTime -= config.fixedStep;
   }
 
   syncHud();
   const mergeEvents = game.mergeEvents.splice(0);
   audio.playMerges(mergeEvents);
-  view.render(game, aim, elapsed, mergeEvents);
+  view.render(game, aim, elapsed, mergeEvents, Boolean(drag));
   requestAnimationFrame(animate);
 }
 

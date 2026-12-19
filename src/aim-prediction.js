@@ -1,0 +1,87 @@
+import { PoolGame } from './game.js';
+
+// A private deterministic copy runs the real solver. It can stop before the
+// next turn, and never invokes the live random source or discovery callbacks.
+class AimSimulation extends PoolGame {
+  resolveContacts() {
+    // Avoid all five solver passes in the overwhelmingly common no-contact
+    // step. All balls are already clamped by step() before this method.
+    for (let i = 0; i < this.balls.length; i++) {
+      const a = this.balls[i];
+      for (let j = i + 1; j < this.balls.length; j++) {
+        const b = this.balls[j];
+        const dx = a.x - b.x, dz = a.z - b.z;
+        const reach = a.radius + b.radius;
+        if (dx * dx + dz * dz <= reach * reach + 1e-10) return super.resolveContacts();
+      }
+    }
+  }
+
+  merge(i, j) {
+    const source = [this.balls[i], this.balls[j]].find(ball => ball.id === this.shooterId);
+    if (source) this.mergePoint = { x: source.x, z: source.z };
+    super.merge(i, j);
+  }
+}
+
+export const aimDotSpacing = .29;
+const maxPredictionSteps = 480;
+
+export function predictShot(game, aim) {
+  if (game.phase !== 'ready' || !game.currentBall || !aim) return [];
+  const sim = new AimSimulation({ settings: game.settings, random: () => 0 });
+  sim.balls = game.balls.map(ball => ({ ...ball }));
+  sim.currentId = game.currentId;
+  sim.nextId = game.nextId;
+  sim.highest = game.highest;
+  sim.shooterId = game.currentId;
+  if (!sim.shoot(aim.dx, aim.dz, aim.power)) return [];
+  const shooter = sim.balls.find(ball => ball.id === sim.shooterId);
+  const points = [{ x: shooter.x, z: shooter.z, step: 0, kind: 'start' }];
+  const dt = game.settings.fixedStep;
+  for (let step = 1; step <= maxPredictionSteps; step++) {
+    const beforeX = shooter.vx, beforeZ = shooter.vz;
+    const speed = Math.hypot(beforeX, beforeZ);
+    sim.step(dt);
+    if (sim.mergePoint) {
+      points.push({ ...sim.mergePoint, step, kind: 'merge' });
+      break;
+    }
+    const { rollingDeceleration, linearDamping, stopSpeed } = game.settings;
+    const remaining = Math.max(0, speed - (rollingDeceleration + speed * linearDamping) * dt);
+    const scale = remaining > stopSpeed ? remaining / speed : 0;
+    const contact = Math.hypot(shooter.vx - beforeX * scale, shooter.vz - beforeZ * scale) > 1e-6;
+    const stopped = shooter.vx === 0 && shooter.vz === 0;
+    points.push({ x: shooter.x, z: shooter.z, step, kind: contact ? 'contact' : stopped ? 'stop' : 'travel' });
+    if (stopped) break;
+  }
+  return points;
+}
+
+export function sampleAimPath(path, startGap, spacing = aimDotSpacing, limit = 80) {
+  if (path.length < 2) return [];
+  const dots = [];
+  let traveled = 0, next = startGap, outgoing = false;
+  for (let i = 1; i < path.length && dots.length < limit; i++) {
+    const a = path[i - 1], b = path[i];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const length = Math.hypot(dx, dz);
+    while (length > 0 && next <= traveled + length && dots.length < limit) {
+      const t = (next - traveled) / length;
+      dots.push({ x: a.x + dx * t, z: a.z + dz * t, dx: dx / length, dz: dz / length, outgoing, kind: 'travel' });
+      next += spacing;
+    }
+    traveled += length;
+    if (b.kind === 'contact' || b.kind === 'merge') {
+      // A distinct impact marker and a fresh half-spacing phase make the
+      // outgoing dots visible even when a head-on rebound retraces its path.
+      if (traveled >= startGap * .6 && dots.length < limit) {
+        if (dots.length && Math.hypot(dots.at(-1).x - b.x, dots.at(-1).z - b.z) < spacing * .47) dots.pop();
+        dots.push({ x: b.x, z: b.z, outgoing, kind: b.kind });
+      }
+      outgoing = true;
+      next = traveled + spacing * .62;
+    }
+  }
+  return dots;
+}

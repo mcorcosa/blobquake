@@ -1,3 +1,5 @@
+import { maxEvolution, isEvolution } from './roster.js';
+
 export const config = Object.freeze({
   halfWidth: 3.4,
   halfLength: 6.6,
@@ -25,6 +27,8 @@ export const config = Object.freeze({
   shockwaveBaseKick: 4.2,
   shockwaveMaxKick: 6.2,
   shockwaveSpeedCap: 22,
+  ultimateDuration: 0.9,
+  ultimateKick: 12.5,
 });
 
 export function radiusFor(value, settings = config) {
@@ -34,15 +38,17 @@ export function radiusFor(value, settings = config) {
 
 export function generateValue(highest, random = Math.random) {
   if (highest <= 2) return 2;
-  const availableTiers = Math.log2(highest) - 1;
+  const availableTiers = Math.log2(Math.min(highest, maxEvolution)) - 1;
   const tier = Math.min(availableTiers - 1, Math.floor(random() * availableTiers));
   return 2 ** (tier + 1);
 }
 
 export class PoolGame {
-  constructor({ random = Math.random, settings = config } = {}) {
+  constructor({ random = Math.random, settings = config, discovered = [], onDiscover = () => {} } = {}) {
     this.random = random;
     this.settings = settings;
+    this.discovered = new Set([2, ...discovered.filter(isEvolution)]);
+    this.onDiscover = onDiscover;
     this.reset();
   }
 
@@ -61,7 +67,20 @@ export class PoolGame {
   }
 
   createBall(value, x, z, vx = 0, vz = 0) {
-    return { id: ++this.nextId, value, radius: radiusFor(value, this.settings), x, z, vx, vz };
+    return { id: ++this.nextId, value, radius: radiusFor(value, this.settings), x, z, vx, vz, reaction: null, reactionFor: 0 };
+  }
+
+  discover(value) {
+    if (!isEvolution(value) || this.discovered.has(value)) return;
+    this.discovered.add(value);
+    this.onDiscover(this.discovered);
+  }
+
+  react(ball, reaction, duration) {
+    const rank = { surprise: 1, merge: 2, terror: 3 };
+    if (ball.reactionFor > 0 && rank[ball.reaction] > rank[reaction]) return;
+    ball.reaction = reaction;
+    ball.reactionFor = duration;
   }
 
   get currentBall() {
@@ -86,6 +105,7 @@ export class PoolGame {
 
     const ball = this.createBall(this.nextValue, 0, this.settings.spawnZ);
     this.balls.push(ball);
+    this.discover(ball.value);
     this.currentId = ball.id;
     this.nextValue = generateValue(this.highest, this.random);
     this.phase = 'ready';
@@ -109,6 +129,7 @@ export class PoolGame {
   }
 
   step(dt = this.settings.fixedStep) {
+    for (const ball of this.balls) ball.reactionFor = Math.max(0, ball.reactionFor - dt);
     if (this.phase !== 'moving') return;
 
     for (const ball of this.balls) {
@@ -142,12 +163,18 @@ export class PoolGame {
     if (Math.abs(ball.x) > xLimit) {
       const side = Math.sign(ball.x);
       ball.x = side * xLimit;
-      if (side * ball.vx > 0) ball.vx *= -cushionRestitution;
+      if (side * ball.vx > 0) {
+        ball.vx *= -cushionRestitution;
+        this.react(ball, 'surprise', .22);
+      }
     }
     if (Math.abs(ball.z) > zLimit) {
       const side = Math.sign(ball.z);
       ball.z = side * zLimit;
-      if (side * ball.vz > 0) ball.vz *= -cushionRestitution;
+      if (side * ball.vz > 0) {
+        ball.vz *= -cushionRestitution;
+        this.react(ball, 'surprise', .22);
+      }
     }
   }
 
@@ -189,6 +216,22 @@ export class PoolGame {
     const a = this.balls[i];
     const b = this.balls[j];
     const retention = this.settings.mergeVelocityRetention;
+    if (a.value === maxEvolution) {
+      const event = {
+        id: ++this.nextId, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2,
+        radius: a.radius, previousRadius: a.radius, value: maxEvolution * 2, ultimate: true,
+      };
+      this.balls.splice(j, 1);
+      this.balls.splice(i, 1);
+      this.highest = maxEvolution;
+      this.discover(maxEvolution);
+      this.score += event.value;
+      this.settledFor = 0;
+      event.shockwave = this.createShockwave(event);
+      this.shockwaves.push(event.shockwave);
+      this.mergeEvents.push(event);
+      return;
+    }
     const ball = this.createBall(
       a.value * 2,
       (a.x + b.x) / 2,
@@ -200,6 +243,8 @@ export class PoolGame {
     this.balls.splice(j, 1);
     this.balls.splice(i, 1, ball);
     this.highest = Math.max(this.highest, ball.value);
+    this.discover(ball.value);
+    this.react(ball, 'merge', .60);
     this.score += ball.value;
     this.settledFor = 0;
     for (const wave of this.shockwaves) {
@@ -223,9 +268,13 @@ export class PoolGame {
       z: ball.z,
       startRadius: ball.radius,
       radius: ball.radius,
-      reach: settings.shockwaveBaseReach + strength * (settings.shockwaveMaxReach - settings.shockwaveBaseReach),
-      duration: settings.shockwaveBaseDuration + strength * (settings.shockwaveMaxDuration - settings.shockwaveBaseDuration),
-      kick: settings.shockwaveBaseKick + strength * (settings.shockwaveMaxKick - settings.shockwaveBaseKick),
+      reach: ball.ultimate ? Math.hypot(settings.halfWidth + Math.abs(ball.x), settings.halfLength + Math.abs(ball.z)) + .2
+        : settings.shockwaveBaseReach + strength * (settings.shockwaveMaxReach - settings.shockwaveBaseReach),
+      duration: ball.ultimate ? settings.ultimateDuration
+        : settings.shockwaveBaseDuration + strength * (settings.shockwaveMaxDuration - settings.shockwaveBaseDuration),
+      kick: ball.ultimate ? settings.ultimateKick
+        : settings.shockwaveBaseKick + strength * (settings.shockwaveMaxKick - settings.shockwaveBaseKick),
+      ultimate: Boolean(ball.ultimate),
       age: 0,
       hitIds: new Set([ball.id]),
     };
@@ -248,9 +297,11 @@ export class PoolGame {
         wave.hitIds.add(ball.id);
         const falloff = 1 - Math.max(0, edge - wave.startRadius) / (wave.reach - wave.startRadius);
         const massFactor = Math.min(1.25, Math.max(0.35, Math.sqrt(wave.value / ball.value) * 0.65));
-        const kick = wave.kick * Math.max(0, falloff) ** 1.2 * massFactor;
+        const distanceFactor = Math.max(0, falloff) ** 1.2;
+        const kick = wave.kick * (wave.ultimate ? .32 + .68 * distanceFactor : distanceFactor) * massFactor;
         ball.vx += dx / distance * kick;
         ball.vz += dz / distance * kick;
+        if (kick > .1) this.react(ball, 'terror', wave.ultimate ? .85 : .55);
         const speed = Math.hypot(ball.vx, ball.vz);
         if (speed > shockwaveSpeedCap) {
           ball.vx *= shockwaveSpeedCap / speed;
@@ -273,6 +324,10 @@ export class PoolGame {
 
     const closing = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
     if (closing >= 0) return;
+    if (closing < -.1) {
+      this.react(a, 'surprise', .24);
+      this.react(b, 'surprise', .24);
+    }
     const impulse = -(1 + this.settings.ballRestitution) * closing / inverseSum;
     a.vx -= impulse * nx * inverseA;
     a.vz -= impulse * nz * inverseA;

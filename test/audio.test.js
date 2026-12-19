@@ -40,3 +40,14 @@ test('large tiers add impact and harmonic layers while bounding overlapping chai
   }));
   assert.ok(peakBound * 0.65 < 1);
 });
+
+test('ultimate merge schedules a distinct bounded five-tone boom', () => {
+  const audio = new MergeAudio();
+  audio.context = { state: 'running', currentTime: 0 };
+  const tones = [];
+  audio.tone = (...parameters) => tones.push(parameters);
+  audio.playMerges([{ value: 4096, ultimate: true }]);
+  assert.equal(tones.length, 5);
+  assert.ok(tones[0][1] > tones[0][2]);
+  assert.ok(tones.reduce((sum, tone) => sum + tone[5], 0) * .65 < 1);
+});

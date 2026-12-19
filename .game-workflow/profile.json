@@ -8,6 +8,11 @@
     "docs/DECISIONS.md",
     "docs/QUESTIONS.md",
     "package.json",
+    "../docs/handoffs/2026-12-19-blobquake-gel-face-bank-aim.md",
+    "../docs/handoffs/2026-12-19-blobquake-round-gel-polish.md",
+    "../docs/handoffs/2026-12-19-blobquake-jelly-motion.md",
+    "../docs/handoffs/2026-12-19-blobquake-prototype-v2.md",
+    "../docs/handoffs/2026-12-19-blobquake-github-pages.md",
     "../docs/handoffs/2026-12-19-merge-pool-3d-perspective-rolling-shockwaves.md",
     "../docs/handoffs/2026-12-19-merge-pool-3d-table-depth-merge-feel.md",
     "../docs/handoffs/2026-12-19-merge-pool-3d-first-playable.md"
@@ -18,17 +23,22 @@
     "3d"
   ],
   "controls": [
-    "Owner-confirmed: drag backward to aim and set power, then release to shoot a numbered ball directly from a fixed origin."
+    "Owner-confirmed: drag backward to aim and set power, then release to shoot a ball directly from a fixed origin."
   ],
   "decisions": [
     "19 December 2026, owner: Explore a 3D merge pool game. Define the concept together first. Development and delegation require the owner to explicitly approve starting work.",
     "19 December 2026, owner: Confirmed the endless merge-pool concept and approved development of its first playable prototype. See docs/DECISIONS.md for the authorized game rules and visual direction.",
-    "19 December 2026, owner: Liked the larger table and directed a softer visibly three-dimensional perspective, numbers that roll with balls, stronger large-merge feedback, grounded visual growth and physical shockwaves. See MP3D-006 through MP3D-008 in docs/DECISIONS.md.",
-    "19 December 2026, owner: Approved Blobquake, the tagline Blob. Blob. BOOM!, and the starting hybrid jelly-creature art direction combining translucent jelly bodies with mischievous expressions. See MP3D-009 and MP3D-010 in docs/DECISIONS.md."
+    "19 December 2026, owner: Liked the larger table and directed a softer visibly three-dimensional perspective, numbers that roll with balls, stronger large-merge feedback, grounded visual growth and physical shockwaves. See MP3D-006 through MP3D-008 in docs/DECISIONS.md. Visible number marks were later superseded by MP3D-011.",
+    "19 December 2026, owner: Approved Blobquake, the tagline Blob. Blob. BOOM!, and the starting hybrid jelly-creature art direction combining translucent jelly bodies with mischievous expressions. See MP3D-009 and MP3D-010 in docs/DECISIONS.md.",
+    "19 December 2026, owner: Remove visible numbers from creatures, retain internal values for matching, doubling, scoring and progression, and attach each face at one surface location so it rolls with the body and can rotate out of view. See MP3D-011 in docs/DECISIONS.md.",
+    "19 December 2026, owner: Approved creature settling, reactions, personalities, eleven hidden-value evolutions, ultimate Blobquake and permanent evolution tracker discoveries with run-local gameplay resets (MP3D-011 through MP3D-017), and explicitly approved V2 development for playtest (MP3D-018).",
+    "19 December 2026, owner: Requested more translucent jelly closer to concept art, natural final rolling poses, moving jelly splashes and fading slime trails, and stronger squash/stretch on aim and motion. MP3D-019 supersedes MP3D-011's upright-settling clause; the face is still fixed to the body.",
+    "19 December 2026, owner: Refined jelly motion with round bodies, integrated gel faces, more polished three-dimensional stretch, thinner intermittent trails and varied motion particles (MP3D-020). Attached rolling faces and actual final pose remain.",
+    "19 December 2026, owner: Requested hairless creatures, faces organically integrated with the jelly, direction dots showing changes at cushion and creature hits, and stronger/colorful dots indicating shot power (MP3D-021). Existing controls, fixed rolling faces and actual final pose remain."
   ],
   "team": {
     "manager": "01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1",
     "librarian": "01a28e55-45e8-7740-80de-efa81aa28d17"
   },
-  "notes": "19 December 2026: Owner approved Blobquake, tagline Blob. Blob. BOOM!, and hybrid jelly-creature starting art direction in Creative Manager chat 01a28e72-50d6-7dc2-87dc-c9695f9df9f8. Approved PNGs are archived in docs/references; further creature tweaks are paused. The workflow ID merge-pool-3d and source folder Merge Pool 3D are retained. The currently accepted numbered-ball perspective/growth prototype remains available at http://localhost:4178 for owner playtest; exact tuning, owner gameplay/visual/audio feel, crowded high-tier play and physical-device checks remain open. See docs/README.md and docs/QUESTIONS.md. Update this profile when a task establishes a new fact."
+  "notes": "19 December 2026: PM accepted local V2 gel-face and bank-aim at http://localhost:4178 following owner MP3D-021 feedback. Eleven hairless round gel creatures have inlaid rolling faces, natural final pose, nonlinear deformation, thin broken trails and varied droplets. Power-colored aim dots predict shooter banks/deflections via an isolated solver. Exact material, visual tuning and preview caps are provisional. Owner feel, physical-phone path/readability/performance, crowded play and actual audio remain open. Ultimate and browser-local discoveries are retained. Owner authorized the Git Operator to commit/push V2 to mcorcosa/blobquake main with automatic Pages deployment; verification is pending at this record cutoff. Current status: https://mcorcosa.github.io/blobquake/ and https://github.com/mcorcosa/blobquake/actions. The earlier verified V1 deployment was e256fa4/run 50497135893. The operator will record exact V2 push evidence in workspace docs/handoffs/2026-12-19-blobquake-v2-main-push.md. See docs/README.md and docs/QUESTIONS.md. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
 }
