@@ -7,6 +7,7 @@ import { blobSupport, expressionFor, sculptBlobPoint } from '../src/blobs.js';
 import { roster } from '../src/roster.js';
 import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, trailLifetime, updateJellyMotion } from '../src/jelly-motion.js';
 import { deformGelAxis } from '../src/gel-deform.js';
+import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from '../src/spectacle.js';
 
 test('perspective fits both cushions and the apron and preserves raycast coordinates', () => {
   const camera = new THREE.PerspectiveCamera();
@@ -53,17 +54,65 @@ test('surface rotation follows traveled distance, reverses on rebound and holds 
 });
 
 test('4, 32 and 128 visibly escalate rewards and the budget is capped', () => {
-  const [small, medium, large] = [4, 32, 128].map(visualReward);
+  const [small, medium, large] = [4, 32, 128].map(value => visualReward(value));
   assert.deepEqual([small.rings, medium.rings, large.rings], [1, 2, 3]);
-  assert.deepEqual([small.particles, medium.particles, large.particles], [12, 20, 26]);
+  assert.deepEqual([small.particles, medium.particles, large.particles], [22, 35, 43]);
   for (const property of ['burstDuration', 'scoreDuration', 'growthDuration']) {
     assert.ok(small[property] < medium[property] && medium[property] < large[property]);
   }
   assert.deepEqual(visualReward(4096), large);
+  const chained = visualReward(4, false, 4);
+  assert.ok(chained.particles > small.particles && chained.flare > small.flare);
+  assert.deepEqual(visualReward(4, false, 9), chained);
+  assert.ok(visualReward(4096, true).particles > large.particles);
+});
+
+test('gold wavefront tracks the exact physical radius and seeded burst uses just two instance groups', () => {
+  const event = { id: 8, x: 0, z: 0, radius: .72, value: 32, shockwave: { radius: 1.53, duration: .36 } };
+  const reward = visualReward(32, false, 2);
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const sphere = new THREE.SphereGeometry(1, 8, 6);
+  const spark = new THREE.OctahedronGeometry();
+  const aura = createMergeAura(plane, event, reward);
+  updateMergeAura(aura, event, reward, .16);
+  assert.equal(aura.material.uniforms.waveRadius.value, event.shockwave.radius);
+  event.shockwave.radius = 2.4;
+  updateMergeAura(aura, event, reward, .27);
+  assert.equal(aura.material.uniforms.waveRadius.value, 2.4);
+  const a = createMergeBurst(event, reward, sphere, spark), b = createMergeBurst(event, reward, sphere, spark);
+  assert.deepEqual(a.particles, b.particles);
+  assert.equal(a.meshes.length, 2);
+  assert.equal(a.meshes.reduce((sum, mesh) => sum + mesh.count, 0), reward.particles);
+  updateMergeBurst(a, event, reward, .18);
+  assert.ok(a.meshes.every(mesh => mesh.visible && [...mesh.instanceMatrix.array].every(Number.isFinite)));
+  updateMergeBurst(a, event, reward, reward.burstDuration + .2);
+  assert.ok(a.meshes.every(mesh => !mesh.visible));
+  for (const burst of [a, b]) {
+    burst.meshes.forEach(mesh => mesh.dispose());
+    burst.materials.forEach(material => material.dispose());
+  }
+  aura.material.dispose();
+  [plane, sphere, spark].forEach(geometry => geometry.dispose());
+});
+
+test('physical wave hits squash and recoil harder than ordinary impact, then relax', () => {
+  const ordinary = newJellyMotion(), wave = newJellyMotion();
+  const hit = { vx: 4, vz: 0, reaction: 'surprise' };
+  assert.ok(registerJellyImpact(ordinary, 0, 0, hit) > 0, 'stationary collision recipient splashes');
+  assert.ok(registerJellyImpact(wave, 0, 0, { ...hit, reaction: 'terror' }, true) > ordinary.impact);
+  for (let i = 0; i < 4; i++) {
+    updateJellyMotion(ordinary, hit, null, .016);
+    updateJellyMotion(wave, hit, null, .016);
+  }
+  assert.ok(wave.along < ordinary.along && wave.cross > ordinary.cross);
+  for (let i = 0; i < 180; i++) updateJellyMotion(wave, { vx: 0, vz: 0 }, null, .016);
+  assert.equal(wave.waveRecoil, 0);
+  assert.equal(wave.along, 1);
 });
 
 test('natural final rolling orientation freezes indefinitely while jelly deformation relaxes', () => {
-  const view = { rollStates: new Map(), camera: { position: new THREE.Vector3(0, 30, 18) },
+  const view = { rollStates: new Map(), camera: { position: new THREE.Vector3(0, 30, 18) }, pendingImpact: 0,
+    recordImpactPuff() {},
     jellyEffects: { recordMovement() {}, recordImpact() {} } };
   const ball = { id: 1, value: 2, radius: .36, x: 0, z: 0, vx: 0, vz: 0 };
   const track = () => PoolView.prototype.trackMotion.call(view, [ball]);

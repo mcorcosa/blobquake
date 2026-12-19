@@ -6,9 +6,9 @@ Authority for MP3D-001–005 is the PM (chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848f
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-001 | Confirmed decision | Shoot numbered balls directly from a fixed shooting origin, with no cue ball. Drag backward to aim and set power, then release to shoot. The table is fully enclosed with bouncy cushions and no pockets. The original visible numbering is superseded for the creature design by [MP3D-011](#creature-appearance-and-rolling--19-december-2026). |
+| MP3D-001 | Confirmed decision | Shoot numbered balls directly from a fixed shooting origin, with no cue ball. Drag backward to aim and set power, then release to shoot. The table is fully enclosed with bouncy cushions and no pockets. The original visible numbering is superseded for the creature design by [MP3D-011](#creature-appearance-and-rolling--19-december-2026), and the fixed origin by [MP3D-023](#protected-shooting-circle-and-first-turn-aim--19-december-2026). |
 | MP3D-002 | Confirmed decision | Equal-value balls merge into one ball with double their value. Larger numbers have physically larger balls. Every merge adds its resulting value to the score, including merges that occur in a chain reaction. The approved top-tier exception for two 2048 creatures is [MP3D-015](#ultimate-blobquake-and-evolution-tracker--19-december-2026). |
-| MP3D-003 | Confirmed decision | Each run starts with an empty table and value 2. Forming a larger value unlocks that tier for the current run. Newly generated values are selected from unlocked tiers excluding the largest unlocked value, with 2 available at initial start. Show one upcoming ball above the table. The next ball spawns only after all balls and merge chains settle. Play is endless and ends when the next ball cannot spawn. [MP3D-017](#ultimate-blobquake-and-evolution-tracker--19-december-2026) confirms that permanent tracker discoveries coexist with run-local gameplay progression. |
+| MP3D-003 | Confirmed decision | Each run starts with an empty table and value 2. Forming a larger value unlocks that tier for the current run. Newly generated values are selected from unlocked tiers excluding the largest unlocked value, with 2 available at initial start. Show one upcoming ball above the table. The next ball spawns only after all balls and merge chains settle. Play is endless and ends when the next ball cannot spawn. [MP3D-017](#ultimate-blobquake-and-evolution-tracker--19-december-2026) confirms that permanent tracker discoveries coexist with run-local gameplay progression. [MP3D-023](#protected-shooting-circle-and-first-turn-aim--19-december-2026) supersedes loss at a single blocked spawn point with loss when no legal placement for the actual next creature exists in the protected shooting circle. |
 | MP3D-004 | Confirmed decision | Use a nearly top-down, slightly tilted 3D camera optimized for portrait mobile. The visual direction is an original Roblox-like style. |
 | MP3D-005 | Confirmed decision | The owner explicitly approved development of the first prototype so they can evaluate the core loop and feel. Further development and delegation require owner approval as recorded at project initiation. |
 
@@ -77,7 +77,7 @@ Authority for MP3D-018 is the owner's explicit approval of V2 development on 19 
 | --- | --- | --- |
 | MP3D-018 | Confirmed decision | Develop Blobquake Prototype V2 integrating MP3D-009–017 for owner playtest. |
 
-The PM accepted the initial local V2 technical baseline for owner playtest. The implemented designs, provisional appearance/order and tuning, per-browser permanent discoveries and verification scope are documented in the [V2 handoff](../../docs/handoffs/2026-12-19-blobquake-prototype-v2.md). The latest local revision is recorded in the [project brief](README.md). Hosted V1 remains the earlier numbered-ball prototype. Owner art, gameplay and audio feel assessment is pending.
+The PM accepted the initial local V2 technical baseline for owner playtest. The implemented designs, provisional appearance/order and tuning, per-browser permanent discoveries and verification scope are documented in the [V2 handoff](../../docs/handoffs/2026-12-19-blobquake-prototype-v2.md). The latest local and published baselines are recorded separately in the [project brief](README.md). Owner art, gameplay and audio feel assessment is pending.
 
 ## Jelly appearance and motion — 19 December 2026
 
@@ -107,4 +107,24 @@ Authority for MP3D-021 is the owner's direct playtest feedback in PM chat `01a28
 | --- | --- | --- |
 | MP3D-021 | Confirmed decision | Refine MP3D-020 with hairless round gel creatures and faces that appear organically part of the gel surface. Retain the fixed face, actual final roll pose, personalities and reactions. The aiming dots show how the shot changes direction at cushions and other creatures, and visually communicate power through stronger, more colorful dots. |
 
-The PM accepted the local V2 revision for owner playtest. Exact material, color ramp, arrows, shooter-only path ending at stop or consumption, preview caps and other visual choices are provisional. The physics and input rules are preserved. [Gel-face and bank-aim handoff](../../docs/handoffs/2026-12-19-blobquake-gel-face-bank-aim.md).
+The PM accepted the gel-face and bank-aim V2, followed by MP3D-022. Exact material, color ramp, arrows, shooter-only preview and caps are prototype choices. Physics and input rules are preserved. [Gel-face and bank-aim handoff](../../docs/handoffs/2026-12-19-blobquake-gel-face-bank-aim.md).
+
+## Short aim guide and gameplay spectacle — 19 December 2026
+
+Authority for MP3D-022 is direct owner feedback in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through the marked `record-short-guide-spectacle` assignment. The owner found the aiming guide too long and requested more spectacle during gameplay, with the Creative Manager's guidance reviewed. The PM reviewed Creative Manager chat `01a28e72-50d6-7dc2-87dc-c9695f9df9f8`, turns `01a28e9a-4412-7dc2-bbf1-3dacbd4d7a52` and `01a28e9d-119e-7293-89f8-c22acbf7aebb`, and `Blobquake-shockwave.png` from that chat's visualization directory. Those references suggest physical comedy, tier escalation, chain feedback and a luminous gold shockwave. They inform provisional implementation choices.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-022 | Confirmed decision | Shorten the aiming guide while retaining the shot-power indication and nearby contact/deflection direction from MP3D-021. Increase gameplay spectacle following the Creative Manager's guidance. Preserve the existing scoring, physical wave and input rules. |
+
+The PM accepted the local V2 short-guide/spectacle revision for playtest, including the warm wave contrast refinement. MP3D-023 further restricts guide length and turns. Exact guide range, wave/chain visuals, audio and recoil are prototype choices awaiting owner assessment. [Short-guide and spectacle handoff](../../docs/handoffs/2026-12-19-blobquake-short-guide-spectacle.md).
+
+## Protected shooting circle and first-turn aim — 19 December 2026
+
+Authority for MP3D-023 is the owner's direct requests in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-protected-spawn`. The owner requested only the first trajectory change in the guide, a still-shorter guide, a larger visible protected shooting circle pulsing when other blobs are near it, and continued play whenever the next blob still fits despite partial occupancy. The owner also authorized the Git Operator to commit and push this revision.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-023 | Confirmed decision | Display a shorter power-colored aim guide showing at most the first trajectory change. Show a protected shooting circle that warns with a pulse when other blobs approach or occupy it. After motion and waves settle, the actual next blob may appear in any legal location within that circle. Continue the run whenever a legal placement fits, including partial occupation of the circle. Lose only if no legal placement remains for the next blob. This replaces the fixed-origin and blocked-point clauses of MP3D-001/003 and retains the other rules, Ultimate and spectacle. |
+
+The PM accepted the local protected-spawn revision for owner playtest. Circle containment of the next center with the entire physical footprint clear of walls and other blobs, deterministic closest legal placement, exact tangency handling, radius, pulse and guide dimensions are implementation choices. [Protected-spawn handoff](../../docs/handoffs/2026-12-19-blobquake-protected-spawn.md) and [first-turn correction](../../docs/handoffs/2026-12-19-blobquake-short-guide-spectacle.md#dated-correction--2026-12-19-first-trajectory-change-only).

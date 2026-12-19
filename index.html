@@ -41,8 +41,8 @@
         <div id="canvas-host" class="canvas-host"></div>
         <div id="game-over" class="game-over" hidden>
           <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="end-title">
-            <h2 id="end-title">Shooting spot blocked</h2>
-            <p id="end-explanation">The next creature needs the marked shooting spot clear, even when there is space elsewhere in the arena.</p>
+            <h2 id="end-title">Shooting circle blocked</h2>
+            <p id="end-explanation">There’s no room for the next creature anywhere in the marked circle. Keep the circle clear to stay in play.</p>
             <div class="final-score-label">FINAL SCORE</div>
             <div id="final-score" class="final-score">0</div>
             <button id="restart" type="button">Play again</button>
@@ -51,7 +51,7 @@
       </section>
       <footer class="footer">
         <div id="power" class="power" aria-hidden="true"><div id="power-fill"></div></div>
-        <p id="status" aria-live="polite">Drag back to aim · Release to shoot</p>
+        <p id="status" aria-live="polite">Drag back, release · Keep circle clear</p>
       </footer>
     </main>
     <script type="module" src="/src/main.js"></script>

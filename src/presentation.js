@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { config, radiusFor } from './game.js';
+import { config } from './game.js';
 import { visualReward } from './feedback.js';
 import { evolution } from './roster.js';
 import { createBlobMesh, disposeBlobMesh, updateBlobFace, uprightOrientation } from './blobs.js';
 import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, updateJellyMotion } from './jelly-motion.js';
 import { updateGelUniforms } from './gel-deform.js';
 import { predictShot, sampleAimPath } from './aim-prediction.js';
+import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from './spectacle.js';
 
 const tableStyle = Object.freeze({
   surround: 1.15,
@@ -162,7 +163,7 @@ export class PoolView {
     this.plane = new THREE.PlaneGeometry(1, 1);
     this.particleGeometry = new THREE.SphereGeometry(1, 9, 6);
     this.sparkGeometry = new THREE.OctahedronGeometry(1, 0);
-    this.effectRingGeometry = new THREE.RingGeometry(0.86, 1, 40);
+    this.effectRingGeometry = new THREE.RingGeometry(.965, 1, 56);
     this.ultimateRingGeometry = new THREE.RingGeometry(.96, 1, 76);
     this.arenaClip = [
       new THREE.Plane(new THREE.Vector3(1, 0, 0), config.halfWidth),
@@ -176,6 +177,25 @@ export class PoolView {
     this.ballMeshes = new Map();
     this.rollStates = new Map();
     this.effects = [];
+    this.pendingImpact = 0;
+    this.impactCursor = 0;
+    const impactGeometry = new THREE.RingGeometry(.78, 1, 32);
+    this.impactPuffs = Array.from({ length: 12 }, () => {
+      const mesh = new THREE.Mesh(impactGeometry, new THREE.MeshBasicMaterial({
+        transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, clippingPlanes: this.arenaClip,
+      }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      return { mesh, age: 1 };
+    });
+    this.chainFlourish = document.createElement('div');
+    this.chainFlourish.className = 'chain-flourish';
+    this.chainFlourish.setAttribute('aria-hidden', 'true');
+    this.chainFlourish.hidden = true;
+    this.host.append(this.chainFlourish);
+    this.chainAge = 0;
     this.jellyEffects = new JellyEffects(this.scene);
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -265,12 +285,29 @@ export class PoolView {
   }
 
   addAimMarkers() {
+    this.protectedZone = new THREE.Group();
+    const zoneMaterial = opacity => new THREE.MeshBasicMaterial({
+      color: '#90f6df', transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide,
+      clippingPlanes: this.arenaClip, toneMapped: false,
+    });
+    this.zoneFill = new THREE.Mesh(new THREE.CircleGeometry(1, 80), zoneMaterial(.065));
+    this.zoneHalo = new THREE.Mesh(new THREE.RingGeometry(.90, 1.06, 80), zoneMaterial(.14));
+    this.zoneOutline = new THREE.Mesh(new THREE.RingGeometry(.96, 1, 80), zoneMaterial(.79));
+    for (const [mesh, y] of [[this.zoneFill, .018], [this.zoneHalo, .020], [this.zoneOutline, .027]]) {
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = y;
+      this.protectedZone.add(mesh);
+    }
+    this.zonePulseAge = 0;
+    this.zoneWarning = false;
+    this.scene.add(this.protectedZone);
+
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.9, 1, 48),
-      new THREE.MeshBasicMaterial({ color: '#b5ffdf', transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: '#d8ffed', transparent: true, opacity: .73, depthWrite: false, side: THREE.DoubleSide }),
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.025;
+    ring.position.y = .038;
     this.spawnRing = ring;
     this.scene.add(ring);
 
@@ -278,10 +315,10 @@ export class PoolView {
     const blockedStyle = { color: '#ff5e63', transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide };
     const footprint = new THREE.Mesh(
       new THREE.CircleGeometry(1, 48),
-      new THREE.MeshBasicMaterial({ ...blockedStyle, opacity: 0.25 }),
+      new THREE.MeshBasicMaterial({ ...blockedStyle, opacity: 0.14 }),
     );
     const outline = new THREE.Mesh(
-      new THREE.RingGeometry(0.86, 1, 48),
+      new THREE.RingGeometry(.94, 1, 80),
       new THREE.MeshBasicMaterial({ ...blockedStyle, opacity: 1 }),
     );
     footprint.rotation.x = outline.rotation.x = -Math.PI / 2;
@@ -292,7 +329,7 @@ export class PoolView {
     this.scene.add(this.blockedMarker);
 
     const geometry = new THREE.SphereGeometry(0.057, 10, 8);
-    this.aimDots = Array.from({ length: 80 }, () => {
+    this.aimDots = Array.from({ length: 14 }, () => {
       const dot = new THREE.Mesh(
         geometry,
         new THREE.MeshBasicMaterial({ color: '#d8ffdf', transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }),
@@ -310,7 +347,7 @@ export class PoolView {
       0, 0, .17, 0, 0, -.035, .13, 0, -.10,
     ], 3));
     const arrowMaterial = new THREE.MeshBasicMaterial({ color: '#fff9dc', side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
-    this.aimArrows = Array.from({ length: 20 }, () => {
+    this.aimArrows = Array.from({ length: 3 }, () => {
       const arrow = new THREE.Mesh(arrowGeometry, arrowMaterial);
       arrow.visible = false;
       this.scene.add(arrow);
@@ -357,11 +394,17 @@ export class PoolView {
       if (!state) {
         state = { x: ball.x, z: ball.z, orientation: uprightOrientation(ball, this.camera.position),
           vx: ball.vx, vz: ball.vz, motion: newJellyMotion(),
+          reaction: ball.reaction, reactionFor: ball.reactionFor,
           trail: newTrailState(ball.x, ball.z, ball.id, ball.value), gelDirty: true };
         this.rollStates.set(ball.id, state);
       }
-      const impact = registerJellyImpact(state.motion, state.vx, state.vz, ball);
-      if (impact > 0) this.jellyEffects.recordImpact(ball, state.vx, state.vz, state.trail, impact);
+      const waveHit = ball.reaction === 'terror' && (state.reaction !== 'terror' || ball.reactionFor > state.reactionFor + .001);
+      const impact = registerJellyImpact(state.motion, state.vx, state.vz, ball, waveHit);
+      if (impact > 0) {
+        this.jellyEffects.recordImpact(ball, state.vx, state.vz, state.trail, impact, waveHit);
+        this.recordImpactPuff(ball, impact, waveHit);
+        if (!waveHit) this.pendingImpact = Math.max(this.pendingImpact, impact);
+      }
       const dx = ball.x - state.x;
       const dz = ball.z - state.z;
       if (Math.hypot(dx, dz) > 1e-8) {
@@ -373,6 +416,34 @@ export class PoolView {
       state.z = ball.z;
       state.vx = ball.vx;
       state.vz = ball.vz;
+      state.reaction = ball.reaction;
+      state.reactionFor = ball.reactionFor;
+    }
+  }
+
+  recordImpactPuff(ball, strength, waveHit) {
+    const puff = this.impactPuffs[this.impactCursor];
+    this.impactCursor = (this.impactCursor + 1) % this.impactPuffs.length;
+    Object.assign(puff, { age: 0, radius: ball.radius, strength, waveHit });
+    puff.mesh.position.set(ball.x, .041, ball.z);
+    puff.mesh.material.color.set(waveHit ? '#fff0a0' : ballColor(ball.value));
+    puff.mesh.visible = true;
+  }
+
+  takeImpact() {
+    const strength = this.pendingImpact;
+    this.pendingImpact = 0;
+    return strength;
+  }
+
+  updateImpactPuffs(dt) {
+    for (const puff of this.impactPuffs) {
+      if (!puff.mesh.visible) continue;
+      puff.age += dt;
+      const phase = puff.age / (puff.waveHit ? .28 : .20);
+      puff.mesh.visible = phase < 1;
+      puff.mesh.material.opacity = Math.max(0, 1 - phase) * (.28 + puff.strength * .43);
+      puff.mesh.scale.setScalar(puff.radius * (1.1 + (1 - (1 - Math.min(1, phase)) ** 2) * (1.3 + puff.strength * .7)));
     }
   }
 
@@ -420,32 +491,50 @@ export class PoolView {
     }
   }
 
-  updateAim(game, aim) {
+  updateProtectedZone(game, dt) {
+    const lost = game.phase === 'gameover';
+    const warning = game.spawnWarning && !lost;
+    this.zonePulseAge = warning ? (this.zoneWarning ? this.zonePulseAge + dt : 0) : 0;
+    this.zoneWarning = warning;
+    const pulse = warning ? .5 + .5 * Math.sin(this.zonePulseAge * Math.PI * 2 / .88) : 0;
+    this.protectedZone.position.set(0, 0, game.settings.spawnZ);
+    this.protectedZone.scale.set(game.settings.spawnZoneRadius, 1, game.settings.spawnZoneRadius);
+    this.zoneFill.material.color.set(lost ? '#ff555d' : warning ? '#ffac35' : '#58cfd6');
+    this.zoneHalo.material.color.set(lost ? '#ff555d' : warning ? '#ffb948' : '#79f2d9');
+    this.zoneOutline.material.color.set(lost ? '#ff777b' : warning ? '#ffdc6b' : '#b3ffe9');
+    this.zoneFill.material.opacity = lost ? .15 : warning ? .11 + .09 * pulse : .065;
+    this.zoneHalo.material.opacity = lost ? .35 : warning ? .18 + .32 * pulse : .14;
+    this.zoneOutline.material.opacity = warning ? .78 + .22 * pulse : .79;
+    this.zoneHalo.scale.setScalar(1 + .055 * pulse);
+    this.blockedMarker.visible = lost;
+    if (lost) {
+      this.blockedMarker.position.set(0, .035, game.settings.spawnZ);
+      this.blockedMarker.scale.setScalar(game.settings.spawnZoneRadius);
+    }
+  }
+
+  updateAim(game, aim, dt = 0) {
     const ball = game.currentBall;
     this.spawnRing.visible = game.phase === 'ready' && !!ball;
-    this.blockedMarker.visible = game.phase === 'gameover';
-    if (this.blockedMarker.visible) {
-      this.blockedMarker.position.set(0, 0.035, game.settings.spawnZ);
-      this.blockedMarker.scale.setScalar(radiusFor(game.nextValue, game.settings) + game.settings.spawnGap);
-    }
+    this.updateProtectedZone(game, dt);
     for (const dot of this.aimDots) dot.visible = false;
     for (const arrow of this.aimArrows) arrow.visible = false;
     if (!this.spawnRing.visible) { this.aimCache = null; return; }
-    this.spawnRing.position.set(ball.x, 0.025, ball.z);
-    this.spawnRing.scale.setScalar(ball.radius * 1.35);
+    this.spawnRing.position.set(ball.x, .038, ball.z);
+    this.spawnRing.scale.setScalar(ball.radius * 1.18);
 
     if (!aim) {
       this.aimCache = null;
       // Quiet idle cue; active pulls use reachable paths from the real solver.
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 4; i++) {
         const z = ball.z - ball.radius - .23 - i * .19;
         if (z < -game.settings.halfLength + ball.radius || game.balls.some(other => other !== ball &&
           Math.hypot(ball.x - other.x, z - other.z) < ball.radius + other.radius)) break;
         const dot = this.aimDots[i];
         dot.position.set(ball.x, .059, z);
         dot.material.color.set('#d8ffdf');
-        dot.material.opacity = .52 * (1 - i * .07);
-        dot.scale.setScalar(.85);
+        dot.material.opacity = .43 * (1 - i * .07);
+        dot.scale.setScalar(.76);
         dot.visible = true;
       }
       return;
@@ -480,8 +569,9 @@ export class PoolView {
   }
 
   addMergeEffect(event) {
-    const reward = visualReward(event.value, event.ultimate);
-    const ringColors = ['#fff3a7', ballColor(event.value), '#fff8df', '#8cfbff'];
+    const reward = visualReward(event.value, event.ultimate, event.chain);
+    if (this.effects.length >= 8) this.disposeEffect(this.effects.shift());
+    const ringColors = ['#ffd951', '#ffb933', '#ffe28b', '#ffd264'];
     const rings = Array.from({ length: reward.rings }, (_, index) => {
       const ring = new THREE.Mesh(
         event.ultimate ? this.ultimateRingGeometry : this.effectRingGeometry,
@@ -496,20 +586,15 @@ export class PoolView {
       return ring;
     });
 
-    const materials = ['#fff3a7', ballColor(event.value), '#fffdf0'].map(color =>
-      new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }),
-    );
-    const particles = Array.from({ length: reward.particles }, (_, index) => {
-      const spark = event.ultimate && index % 3 === 0;
-      const mesh = new THREE.Mesh(spark ? this.sparkGeometry : this.particleGeometry, materials[index % (reward.strength >= 0.4 ? 3 : 2)]);
-      this.scene.add(mesh);
-      return {
-        mesh, spark,
-        angle: index / reward.particles * Math.PI * 2 + event.id * 0.73,
-        reach: 1.85 + index % 3 * 0.5 + reward.strength * 0.45,
-        size: Math.min(0.25, event.radius * (0.19 + index % 3 * 0.04 + reward.strength * 0.035)),
-      };
-    });
+    const aura = createMergeAura(this.plane, event, reward);
+    this.scene.add(aura);
+    const burst = createMergeBurst(event, reward, this.particleGeometry, this.sparkGeometry);
+    for (const mesh of burst.meshes) this.scene.add(mesh);
+    if (event.chain > 1) {
+      this.chainAge = 0;
+      this.chainFlourish.hidden = false;
+      this.chainFlourish.textContent = `CHAIN REACTION! · ${event.chain} MERGES`;
+    }
 
     const floatingScore = document.createElement('span');
     floatingScore.className = 'merge-score';
@@ -521,8 +606,8 @@ export class PoolView {
       title.textContent = 'ULTIMATE BLOBQUAKE!';
       floatingScore.prepend(title);
     }
-    floatingScore.style.setProperty('--reward-size', `${reward.strength * 16}px`);
-    floatingScore.style.setProperty('--reward-glow', `${reward.strength * 12}px`);
+    floatingScore.style.setProperty('--reward-size', `${4 + reward.strength * 16 + reward.flourish * 6}px`);
+    floatingScore.style.setProperty('--reward-glow', `${5 + reward.strength * 12 + reward.flourish * 6}px`);
     if (reward.strength >= 0.4) floatingScore.style.color = '#fff9d6';
     this.host.append(floatingScore);
     const nearby = this.effects.filter(effect => effect.age < 0.35 &&
@@ -533,17 +618,17 @@ export class PoolView {
       flash.className = 'quake-flash';
       this.host.prepend(flash);
     }
-    this.effects.push({ event, reward, rings, particles, materials, floatingScore, lane, scoreWidth: floatingScore.offsetWidth, flash, age: 0 });
+    this.effects.push({ event, reward, rings, aura, burst, particles: burst.particles, floatingScore, lane, scoreWidth: floatingScore.offsetWidth, flash, age: 0 });
   }
 
   updateEffect(effect, dt) {
     effect.age += dt;
-    const { event, reward, rings, particles, materials, floatingScore, lane } = effect;
+    const { event, reward, rings, floatingScore, lane } = effect;
     const progress = effect.age / reward.scoreDuration;
     if (progress >= 1) return false;
 
-    const burst = Math.min(1, effect.age / reward.burstDuration);
-    const spread = 1 - (1 - burst) ** 2;
+    updateMergeAura(effect.aura, event, reward, effect.age);
+    updateMergeBurst(effect.burst, event, reward, effect.age);
     rings.forEach((ring, index) => {
       if (event.shockwave) {
         const wave = event.shockwave;
@@ -551,34 +636,15 @@ export class PoolView {
         const fade = Math.max(0, effect.age - wave.duration) / 0.14;
         ring.visible = wave.radius - wave.startRadius >= trail && fade < 1;
         ring.scale.setScalar(Math.max(wave.startRadius, wave.radius - trail));
-        ring.material.opacity = (index === 0 ? 1 : 0.66) * (1 - fade);
+        ring.material.opacity = (index === 0 ? .68 : .30) * Math.max(0, 1 - fade);
         return;
       }
       const age = effect.age - index * 0.065;
       const phase = THREE.MathUtils.clamp(age / reward.burstDuration, 0, 1);
       ring.visible = age >= 0 && phase < 1;
-      ring.scale.setScalar(event.radius * (1.3 + (1 - (1 - phase) ** 2) * (1.7 + 0.25 * reward.strength)));
-      ring.material.opacity = (index === 0 ? 0.98 : 0.8) * (1 - phase);
+      ring.scale.setScalar(Math.max(event.radius, effect.aura.material.uniforms.waveRadius.value - index * .16));
+      ring.material.opacity = (index === 0 ? .58 : .32) * (1 - phase);
     });
-
-    for (const { mesh, angle, reach, size, spark } of particles) {
-      const distance = Math.min(event.ultimate ? 5.2 : 3.0, event.radius * (0.8 + reach * spread));
-      mesh.position.set(
-        event.x + Math.cos(angle) * distance,
-        0.12 + event.radius * (0.6 + Math.sin(burst * Math.PI) * (1.5 + reward.strength * 0.55)),
-        event.z + Math.sin(angle) * distance,
-      );
-      const scale = size * (1 - burst * 0.7);
-      if (spark) {
-        mesh.rotation.set(angle + burst * 5, burst * 3, angle * 2);
-        mesh.scale.setScalar(scale);
-      } else {
-        mesh.rotation.set(0, -angle, .35);
-        mesh.scale.set(scale * 1.55, scale * .72, scale * .82);
-      }
-      mesh.visible = burst < 1;
-    }
-    for (const material of materials) material.opacity = 1 - burst ** 2;
     if (effect.flash) effect.flash.style.opacity = String(Math.max(0, .48 * (1 - effect.age / .42)));
 
     const point = new THREE.Vector3(event.x, event.radius * 2.4, event.z).project(this.camera);
@@ -588,7 +654,7 @@ export class PoolView {
     floatingScore.style.left = `${THREE.MathUtils.clamp(x, bound, this.host.clientWidth - bound)}px`;
     floatingScore.style.top = `${Math.max(14 + reward.strength * 6, y)}px`;
     floatingScore.style.opacity = String(Math.min(1, (1 - progress) / 0.28));
-    floatingScore.style.transform = `translate(-50%, -50%) scale(${1 + Math.sin(Math.PI * progress) * (0.12 + 0.1 * reward.strength)})`;
+    floatingScore.style.transform = `translate(-50%, -50%) scale(${1 + Math.sin(Math.PI * progress) * (.18 + .12 * reward.strength + .1 * reward.flourish)})`;
     return true;
   }
 
@@ -600,6 +666,9 @@ export class PoolView {
     this.ballMeshes.clear();
     this.rollStates.clear();
     this.jellyEffects.clear();
+    this.pendingImpact = 0;
+    for (const puff of this.impactPuffs) puff.mesh.visible = false;
+    this.chainFlourish.hidden = true;
     for (const effect of this.effects) this.disposeEffect(effect);
     this.effects = [];
   }
@@ -609,8 +678,10 @@ export class PoolView {
       this.scene.remove(ring);
       ring.material.dispose();
     }
-    for (const { mesh } of effect.particles) this.scene.remove(mesh);
-    for (const material of effect.materials) material.dispose();
+    this.scene.remove(effect.aura);
+    effect.aura.material.dispose();
+    for (const mesh of effect.burst.meshes) { this.scene.remove(mesh); mesh.dispose(); }
+    for (const material of effect.burst.materials) material.dispose();
     effect.floatingScore.remove();
     effect.flash?.remove();
   }
@@ -625,7 +696,15 @@ export class PoolView {
     });
     this.syncBalls(game, aim, aiming, dt);
     this.jellyEffects.update(dt);
-    this.updateAim(game, aim);
+    this.updateImpactPuffs(dt);
+    if (!this.chainFlourish.hidden) {
+      this.chainAge += dt;
+      const phase = this.chainAge / 1.10;
+      this.chainFlourish.hidden = phase >= 1;
+      this.chainFlourish.style.opacity = String(Math.min(1, Math.max(0, (1 - phase) / .32)));
+      this.chainFlourish.style.transform = `translateX(-50%) scale(${1 + .21 * Math.sin(Math.min(1, phase * 3) * Math.PI)})`;
+    }
+    this.updateAim(game, aim, dt);
     this.renderer.render(this.scene, this.camera);
   }
 }

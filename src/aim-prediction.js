@@ -25,6 +25,9 @@ class AimSimulation extends PoolGame {
 }
 
 export const aimDotSpacing = .29;
+export const aimLeadDistance = 2.9;
+export const aimContactReach = 3.3;
+export const aimOutgoingDistance = .9;
 const maxPredictionSteps = 480;
 
 export function predictShot(game, aim) {
@@ -58,20 +61,29 @@ export function predictShot(game, aim) {
   return points;
 }
 
-export function sampleAimPath(path, startGap, spacing = aimDotSpacing, limit = 80) {
+export function sampleAimPath(path, startGap, spacing = aimDotSpacing, limit = 14) {
   if (path.length < 2) return [];
   const dots = [];
-  let traveled = 0, next = startGap, outgoing = false;
+  let traveled = 0, next = startGap, outgoing = false, endDistance = aimLeadDistance;
   for (let i = 1; i < path.length && dots.length < limit; i++) {
     const a = path[i - 1], b = path[i];
+    // The solver may already have corrected the position at a second hit.
+    // Stop before sampling that segment so the first outgoing leg stays straight.
+    if (outgoing && (b.kind === 'contact' || b.kind === 'merge')) break;
     const dx = b.x - a.x, dz = b.z - a.z;
     const length = Math.hypot(dx, dz);
-    while (length > 0 && next <= traveled + length && dots.length < limit) {
+    while (length > 0 && next <= Math.min(traveled + length, endDistance) && dots.length < limit) {
       const t = (next - traveled) / length;
       dots.push({ x: a.x + dx * t, z: a.z + dz * t, dx: dx / length, dz: dz / length, outgoing, kind: 'travel' });
       next += spacing;
     }
     traveled += length;
+    // A nearby side cushion can be just past the straight-dot cap. Continue
+    // the private trace a little farther for its first impact marker only.
+    if (traveled > endDistance) {
+      if (outgoing || traveled > aimContactReach || b.kind === 'stop') break;
+      if (b.kind !== 'contact' && b.kind !== 'merge') continue;
+    }
     if (b.kind === 'contact' || b.kind === 'merge') {
       // A distinct impact marker and a fresh half-spacing phase make the
       // outgoing dots visible even when a head-on rebound retraces its path.
@@ -79,7 +91,9 @@ export function sampleAimPath(path, startGap, spacing = aimDotSpacing, limit = 8
         if (dots.length && Math.hypot(dots.at(-1).x - b.x, dots.at(-1).z - b.z) < spacing * .47) dots.pop();
         dots.push({ x: b.x, z: b.z, outgoing, kind: b.kind });
       }
+      if (b.kind === 'merge') break;
       outgoing = true;
+      endDistance = traveled + aimOutgoingDistance;
       next = traveled + spacing * .62;
     }
   }

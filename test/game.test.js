@@ -10,7 +10,7 @@ function settle(game) {
   assert.notEqual(game.phase, 'moving', 'all motion must settle within 20 simulated seconds');
 }
 
-test('a fresh game loads a 2 at the fixed spawn and previews an accurate next 2', () => {
+test('a fresh game loads a 2 at the center of the shooting circle and previews an accurate next 2', () => {
   const game = new PoolGame();
   assert.equal(game.phase, 'ready');
   assert.equal(game.balls.length, 1);
@@ -120,8 +120,7 @@ test('spawn uses the actual upcoming footprint and blocked spawn triggers game o
   const game = new PoolGame();
   game.highest = 16;
   game.nextValue = 8;
-  const gap = radiusFor(2) + (radiusFor(2) + radiusFor(8)) / 2 + config.spawnGap;
-  game.balls = [game.createBall(2, gap, config.spawnZ)];
+  game.balls = [game.createBall(2048, 0, config.spawnZ)];
   game.currentId = null;
   game.phase = 'moving';
   game.score = 24;

@@ -1,12 +1,15 @@
 import { mergeStrength } from './feedback.js';
 
 const muteKey = 'merge-pool-muted';
+const maxVoices = 28;
 
 export class MergeAudio {
   constructor() {
     this.context = null;
     this.active = new Set();
     this.nextStart = 0;
+    this.nextImpact = 0;
+    this.lastMergePitch = 0;
     this.muted = false;
     try {
       this.muted = globalThis.window?.localStorage.getItem(muteKey) === 'true';
@@ -47,39 +50,56 @@ export class MergeAudio {
     }
     this.active.clear();
     this.nextStart = 0;
+    this.nextImpact = 0;
+    this.lastMergePitch = 0;
+  }
+
+  playImpact(strength) {
+    if (this.muted || this.context?.state !== 'running' || strength <= 0) return;
+    const now = this.context.currentTime;
+    if (now < this.nextImpact || now + .025 < this.nextStart) return;
+    this.nextImpact = now + .095;
+    this.tone('sine', 155 + strength * 100, 67, now + .004, .105, .025 + strength * .045);
   }
 
   playMerges(events) {
     if (this.muted || this.context?.state !== 'running') return;
 
-    for (const { value, ultimate } of events) {
-      const start = Math.max(this.context.currentTime + 0.008, this.nextStart);
+    for (const { value, ultimate, chain = 1 } of events) {
+      const now = this.context.currentTime;
+      const start = Math.max(now + .008, Math.min(this.nextStart, now + .22));
+      const rise = 2 ** (Math.min(4, Math.max(0, chain - 1)) / 6);
+      if (chain === 1) this.lastMergePitch = 0;
       if (ultimate) {
-        this.tone('triangle', 120, 45, start, .40, .15);
-        this.tone('sine', 210, 80, start + .02, .35, .10);
-        this.tone('triangle', 440, 660, start + .05, .26, .07);
-        this.tone('sine', 660, 880, start + .11, .33, .065);
-        this.tone('sine', 880, 1320, start + .20, .38, .045);
+        this.tone('triangle', 116, 40, start, .48, .16);
+        this.tone('sine', 185, 56, start + .02, .42, .11);
+        this.tone('triangle', 440 * rise, 660 * rise, start + .05, .26, .065);
+        this.tone('sine', 660 * rise, 880 * rise, start + .11, .33, .055);
+        this.tone('sine', 880 * rise, 1320 * rise, start + .20, .38, .04);
         this.nextStart = start + .18;
         continue;
       }
       const strength = mergeStrength(value);
       const tier = Math.min(7, Math.log2(value) - 2);
-      const pitch = 420 * 2 ** (tier / 6);
-      this.tone('triangle', pitch * 0.72, pitch, start, 0.13 + 0.04 * strength, 0.11);
-      this.tone('sine', pitch * 1.5, pitch * 1.5, start + 0.025, 0.20 + 0.05 * strength, 0.075);
+      // Lower-tier merges triggered by a large wave must still sound like the
+      // next step in the same chain. The melodic pitch floor climbs until cap.
+      const pitch = Math.min(1500, Math.max(420 * 2 ** (tier / 6) * rise, this.lastMergePitch * 2 ** (.125)));
+      this.lastMergePitch = pitch;
+      this.tone('triangle', pitch * .62, pitch, start, .15 + .04 * strength, .105);
+      this.tone('sine', pitch * 1.5, pitch * 1.5, start + .025, .23 + .05 * strength, .067);
       if (strength >= 0.4) {
-        this.tone('sine', pitch * 0.5, pitch * 0.24, start, 0.13, 0.045);
+        this.tone('triangle', 155, 48, start, .24 + strength * .10, .09 + strength * .025);
       }
       if (strength >= 0.8) {
         this.tone('sine', pitch * 2, pitch * 2, start + 0.045, 0.22, 0.035);
       }
       // Short stagger lets each merge in a chain resolve as a distinct chime.
-      this.nextStart = start + 0.065 + 0.025 * strength;
+      this.nextStart = start + .065 + .025 * strength;
     }
   }
 
   tone(type, from, to, start, duration, volume) {
+    if (this.active.size >= maxVoices) return;
     const oscillator = this.context.createOscillator();
     const gain = this.context.createGain();
     oscillator.type = type;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PoolGame } from '../src/game.js';
-import { predictShot, sampleAimPath } from '../src/aim-prediction.js';
+import { predictShot, sampleAimPath, aimLeadDistance, aimOutgoingDistance } from '../src/aim-prediction.js';
 
 function scenario(targets = []) {
   const game = new PoolGame({ random: () => { throw Error('prediction consumed gameplay RNG'); },
@@ -42,7 +42,7 @@ function compareShot(targets, aim) {
 const straight = power => ({ dx: 0, dz: -1, power });
 
 test('weak aim stops before a cushion; full power reaches the far end and returns along the live path', () => {
-  const weak = compareShot([], straight(.18));
+  const weak = compareShot([], straight(.08));
   const strong = compareShot([], straight(1));
   assert.equal(weak.at(-1).kind, 'stop');
   assert.ok(weak.every(p => p.kind !== 'contact'));
@@ -50,9 +50,46 @@ test('weak aim stops before a cushion; full power reaches the far end and return
   assert.ok(bank.z < -6);
   assert.ok(strong.at(-1).z > bank.z);
   const dots = sampleAimPath(strong, .54);
-  assert.ok(dots.some(p => p.kind === 'contact'));
-  assert.ok(dots.some(p => p.outgoing));
+  assert.ok(dots.every(p => p.kind !== 'contact' && !p.outgoing), 'far bank is beyond the visible short guide');
+  assert.ok(dots.every(p => Math.hypot(p.x - strong[0].x, p.z - strong[0].z) <= aimLeadDistance));
+  assert.equal(dots.length, 9);
   assert.ok(dots.length > sampleAimPath(weak, .54).length);
+});
+
+test('near bank includes one short outgoing hint and hides subsequent banks', () => {
+  const path = compareShot([], { dx: 1, dz: -.20, power: 1 });
+  assert.ok(path.filter(p => p.kind === 'contact').length >= 2);
+  const dots = sampleAimPath(path, .54);
+  const contacts = dots.filter(p => p.kind === 'contact');
+  assert.equal(contacts.length, 1);
+  assert.ok(dots.some(p => p.outgoing));
+  assert.ok(dots.filter(p => p.outgoing).every(p => Math.hypot(p.x - contacts[0].x, p.z - contacts[0].z) <= aimOutgoingDistance + 1e-8));
+  assert.ok(dots.length <= 14);
+});
+
+test('only the first trajectory change is sampled, including a nearby corner, blob and merge', () => {
+  const cases = [
+    { targets: [], aim: { dx: 1, dz: .356, power: 1 }, secondKind: 'contact', secondStep: 28 },
+    { targets: [[64, 1.2, 3.35]], aim: { dx: 1, dz: -.3, power: 1 }, secondKind: 'contact', secondStep: 31 },
+    { targets: [[2, 1.6, 3.4]], aim: { dx: 1, dz: -.3, power: 1 }, secondKind: 'merge', secondStep: 31 },
+  ];
+  for (const { targets, aim, secondKind, secondStep } of cases) {
+    const path = compareShot(targets, aim);
+    const contacts = path.filter(p => p.kind === 'contact' || p.kind === 'merge');
+    assert.equal(contacts[0].kind, 'contact');
+    assert.equal(contacts[1].kind, secondKind);
+    assert.equal(contacts[1].step, secondStep);
+    const beforeSecond = path.slice(0, path.indexOf(contacts[1]));
+    const dots = sampleAimPath(path, .54);
+    assert.deepEqual(dots, sampleAimPath(beforeSecond, .54), 'the second contact segment contributes no points');
+    assert.equal(dots.filter(p => p.kind === 'contact').length, 1);
+    const outgoing = dots.filter(p => p.outgoing);
+    assert.ok(outgoing.length > 0);
+    const first = outgoing[0];
+    for (const dot of outgoing) {
+      assert.ok(Math.hypot(dot.dx - first.dx, dot.dz - first.dz) < 1e-10, 'outgoing dot directions are collinear');
+    }
+  }
 });
 
 test('angled aim includes successive side and end cushion banks', () => {

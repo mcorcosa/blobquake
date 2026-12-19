@@ -1,9 +1,12 @@
 import { maxEvolution, isEvolution } from './roster.js';
+import { findSpawnPoint } from './spawn-placement.js';
 
 export const config = Object.freeze({
   halfWidth: 3.4,
   halfLength: 6.6,
   spawnZ: 4.98,
+  spawnZoneRadius: 1.55,
+  spawnWarningMargin: .28,
   baseRadius: 0.36,
   maxRadius: 1.48,
   fixedStep: 1 / 120,
@@ -14,7 +17,7 @@ export const config = Object.freeze({
   linearDamping: 0.58,
   stopSpeed: 0.065,
   settleTime: 0.22,
-  spawnGap: 0.025,
+  spawnGap: 0,
   minShotSpeed: 2.4,
   maxShotSpeed: 18,
   maxPullDistance: 1.75,
@@ -62,6 +65,8 @@ export class PoolGame {
     this.nextId = 0;
     this.settledFor = 0;
     this.currentId = null;
+    this.launchId = null;
+    this.launchLeftZone = false;
     this.phase = 'ready';
     this.spawnNext();
   }
@@ -88,22 +93,37 @@ export class PoolGame {
   }
 
   isSpawnBlocked(value = this.nextValue) {
-    const { spawnZ, spawnGap, halfWidth, halfLength } = this.settings;
-    const radius = radiusFor(value, this.settings);
-    if (radius > halfWidth || Math.abs(spawnZ) + radius > halfLength) return true;
-    return this.balls.some(ball =>
-      Math.hypot(ball.x, ball.z - spawnZ) < ball.radius + radius + spawnGap
-    );
+    return this.findSpawnPosition(value) === null;
+  }
+
+  findSpawnPosition(value = this.nextValue) {
+    return findSpawnPoint(this.settings, radiusFor(value, this.settings), this.balls);
+  }
+
+  isNearSpawnZone(ball) {
+    const { spawnZoneRadius, spawnWarningMargin, spawnZ } = this.settings;
+    return Math.hypot(ball.x, ball.z - spawnZ) <= spawnZoneRadius + spawnWarningMargin + ball.radius;
+  }
+
+  get spawnWarning() {
+    return this.balls.some(ball => {
+      if (ball.id === this.currentId) return false;
+      const departing = ball.id === this.launchId && !this.launchLeftZone && (ball.vx !== 0 || ball.vz !== 0);
+      return !departing && this.isNearSpawnZone(ball);
+    });
   }
 
   spawnNext() {
-    if (this.isSpawnBlocked()) {
+    const position = this.findSpawnPosition();
+    this.launchId = null;
+    this.launchLeftZone = false;
+    if (!position) {
       this.phase = 'gameover';
       this.currentId = null;
       return false;
     }
 
-    const ball = this.createBall(this.nextValue, 0, this.settings.spawnZ);
+    const ball = this.createBall(this.nextValue, position.x, position.z);
     this.balls.push(ball);
     this.discover(ball.value);
     this.currentId = ball.id;
@@ -123,6 +143,8 @@ export class PoolGame {
     ball.vx = dx / length * speed;
     ball.vz = dz / length * speed;
     this.phase = 'moving';
+    this.launchId = ball.id;
+    this.launchLeftZone = false;
     this.currentId = null;
     this.settledFor = 0;
     return true;
@@ -149,6 +171,11 @@ export class PoolGame {
       const scale = remaining > stopSpeed ? remaining / speed : 0;
       ball.vx *= scale;
       ball.vz *= scale;
+    }
+
+    if (this.launchId !== null && !this.launchLeftZone) {
+      const launched = this.balls.find(ball => ball.id === this.launchId);
+      this.launchLeftZone = !launched || !this.isNearSpawnZone(launched);
     }
 
     const moving = this.shockwaves.length > 0 || this.balls.some(ball => ball.vx !== 0 || ball.vz !== 0);

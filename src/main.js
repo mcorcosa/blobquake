@@ -16,7 +16,6 @@ const tracker = document.querySelector('#tracker');
 const status = document.querySelector('#status');
 const powerFill = document.querySelector('#power-fill');
 const gameOver = document.querySelector('#game-over');
-const endExplanation = document.querySelector('#end-explanation');
 const finalScore = document.querySelector('#final-score');
 const restart = document.querySelector('#restart');
 const soundToggle = document.querySelector('#sound-toggle');
@@ -36,9 +35,11 @@ const trackerCells = roster.map(entry => {
 let drag = null;
 let aim = null;
 let lastPhase;
+let lastSpawnWarning;
 let lastScore;
 let lastNext;
 let lastDiscoveryCount = -1;
+let mergeChain = 0;
 
 function syncHud() {
   if (game.score !== lastScore) {
@@ -67,13 +68,16 @@ function syncHud() {
     gameOver.hidden = game.phase !== 'gameover';
     if (game.phase === 'gameover') {
       finalScore.textContent = game.score;
-      endExplanation.textContent = 'The next creature needs the marked shooting spot clear, even when there is space elsewhere in the arena.';
-      status.textContent = 'Shooting spot blocked';
       restart.focus();
-    } else {
-      status.textContent = game.phase === 'moving' ? 'Blobs rolling…' : 'Drag back to aim · Release to shoot';
     }
+  }
+  const warning = game.spawnWarning && game.phase !== 'gameover';
+  if (game.phase !== lastPhase || warning !== lastSpawnWarning) {
+    status.textContent = game.phase === 'gameover' ? 'Shooting circle blocked' : warning ? 'Keep the shooting circle clear!' :
+      game.phase === 'moving' ? 'Blobs rolling…' : 'Drag back, release · Keep circle clear';
+    status.classList.toggle('spawn-warning', warning);
     lastPhase = game.phase;
+    lastSpawnWarning = warning;
   }
 }
 
@@ -117,7 +121,7 @@ view.canvas.addEventListener('pointerup', event => {
   if (drag?.id !== event.pointerId) return;
   audio.unlock();
   updateDrag(event);
-  if (aim) game.shoot(aim.dx, aim.dz, aim.power);
+  if (aim && game.shoot(aim.dx, aim.dz, aim.power)) mergeChain = 0;
   clearDrag();
   syncHud();
 });
@@ -152,6 +156,7 @@ restart.addEventListener('click', () => {
   clearDrag();
   audio.stop();
   view.clear();
+  mergeChain = 0;
   game.reset();
   syncHud();
 });
@@ -172,8 +177,11 @@ function animate(now) {
   }
 
   syncHud();
-  const mergeEvents = game.mergeEvents.splice(0);
+  const mergeEvents = game.mergeEvents.splice(0).map(event => ({ ...event, chain: ++mergeChain }));
+  if (game.phase !== 'moving') mergeChain = 0;
   audio.playMerges(mergeEvents);
+  const impact = view.takeImpact();
+  if (!mergeEvents.length) audio.playImpact(impact);
   view.render(game, aim, elapsed, mergeEvents, Boolean(drag));
   requestAnimationFrame(animate);
 }

@@ -11,15 +11,22 @@ export function newJellyMotion() {
   return {
     yaw: 0, along: 1, cross: 1, height: 1, bend: 0,
     alongVelocity: 0, crossVelocity: 0, heightVelocity: 0, bendVelocity: 0,
-    impact: 0, release: 0, wasAiming: false,
+    impact: 0, waveRecoil: 0, release: 0, wasAiming: false,
   };
 }
 
-export function registerJellyImpact(motion, previousVx, previousVz, ball) {
+export function registerJellyImpact(motion, previousVx, previousVz, ball, waveHit = false) {
   const delta = Math.hypot(ball.vx - previousVx, ball.vz - previousVz);
-  if (delta > 1.15 && (Math.hypot(previousVx, previousVz) > .3 || ball.reaction === 'terror')) {
-    const strength = clamp(delta / 9, 0, 1);
+  if (waveHit || delta > 1.15 && (Math.hypot(previousVx, previousVz) > .3 || ball.reaction === 'surprise' || ball.reaction === 'terror')) {
+    const strength = waveHit ? clamp(delta / 5, .28, 1) : clamp(delta / 9, 0, 1);
     motion.impact = Math.max(motion.impact, strength);
+    if (waveHit) {
+      motion.waveRecoil = Math.max(motion.waveRecoil, strength);
+      motion.yaw = Math.atan2(ball.vx - previousVx, ball.vz - previousVz);
+      motion.alongVelocity -= strength * 2.4;
+      motion.crossVelocity += strength * 1.8;
+      motion.heightVelocity += strength * .9;
+    }
     return strength;
   }
   return 0;
@@ -56,14 +63,14 @@ export function updateJellyMotion(motion, ball, aim, dt) {
     motion.alongVelocity += .9;
   }
   motion.wasAiming = Boolean(aim);
-  const { impact, release } = motion;
+  const { impact, release, waveRecoil } = motion;
   const pull = aim?.power ?? 0;
   const target = aim ? {
     along: 1 + .58 * pull, cross: 1 - .22 * pull, height: 1 - .39 * pull,
   } : {
-    along: 1 + .48 * ratio + .19 * release - .54 * impact,
-    cross: 1 - .17 * ratio + .22 * impact,
-    height: 1 - .31 * ratio - .05 * release + .12 * impact,
+    along: 1 + .48 * ratio + .19 * release - .54 * impact - .34 * waveRecoil,
+    cross: 1 - .17 * ratio + .22 * impact + .23 * waveRecoil,
+    height: 1 - .31 * ratio - .05 * release + .12 * impact + .13 * waveRecoil,
   };
   const steps = Math.max(1, Math.ceil(dt / .012));
   for (let i = 0; i < steps; i++) {
@@ -74,8 +81,10 @@ export function updateJellyMotion(motion, ball, aim, dt) {
     spring(motion, 'bend', aim ? 0 : clamp(-turn * .18, -.24, .24) * ratio, step);
   }
   motion.impact *= Math.exp(-dt * 12);
+  motion.waveRecoil *= Math.exp(-dt * 8);
   motion.release *= Math.exp(-dt * 10);
   if (motion.impact < .001) motion.impact = 0;
+  if (motion.waveRecoil < .001) motion.waveRecoil = 0;
   if (motion.release < .001) motion.release = 0;
   return motion;
 }
@@ -269,11 +278,11 @@ export class JellyEffects {
     slot.tint.set(evolution(ball.value).color);
   }
 
-  recordImpact(ball, previousVx, previousVz, state, strength) {
+  recordImpact(ball, previousVx, previousVz, state, strength, waveHit = false) {
     const length = Math.hypot(previousVx, previousVz) || Math.hypot(ball.vx, ball.vz) || 1;
     const dx = previousVx || previousVz ? previousVx / length : ball.vx / length;
     const dz = previousVx || previousVz ? previousVz / length : ball.vz / length;
-    const count = 1 + Math.floor(visualRandom(state) * (2 + strength * 2));
+    const count = 3 + Math.floor(visualRandom(state) * (3 + strength * 4)) + (waveHit ? 3 : 0);
     for (let i = 0; i < count; i++) this.addDrop(ball, dx, dz, state, strength);
   }
 
