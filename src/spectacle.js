@@ -4,8 +4,8 @@ import { evolution } from './roster.js';
 
 // A single felt-aligned pass paints the luminous wave edge and its soft spill.
 // Its leading radius follows the actual physical wave when one exists.
-export function createMergeAura(geometry, event, reward) {
-  const material = new THREE.ShaderMaterial({
+export function createMergeAura(geometry, event, reward, reusableMaterial) {
+  const material = reusableMaterial ?? new THREE.ShaderMaterial({
     uniforms: {
       center: { value: new THREE.Vector2(event.x, event.z) },
       waveRadius: { value: event.radius },
@@ -49,6 +49,13 @@ export function createMergeAura(geometry, event, reward) {
       }`,
     transparent: true, depthWrite: false, toneMapped: false,
   });
+  const uniforms=material.uniforms;
+  uniforms.center.value.set(event.x,event.z);
+  uniforms.waveRadius.value=uniforms.bodyRadius.value=event.radius;
+  uniforms.energy.value=uniforms.poolEnergy.value=1;
+  uniforms.flare.value=reward.flare;
+  uniforms.seed.value=event.id*.618;
+  uniforms.tint.value.set(evolution(Math.min(event.value,2048)).color);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = .029;
@@ -79,14 +86,15 @@ function variation(seed, index, channel) {
 
 // Instanced jelly beads and elongated spark flares keep a rich chain burst to
 // two draw calls per event, independent of the number of particles.
-export function createMergeBurst(event, reward, jellyGeometry, sparkGeometry) {
+export function createMergeBurst(event, reward, jellyGeometry, sparkGeometry, reusableMaterials) {
   const sparkCount = Math.ceil(reward.particles * (.26 + .09 * reward.strength));
   const jellyCount = reward.particles - sparkCount;
-  const materials = [
+  const materials = reusableMaterials ?? [
     new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .18, metalness: .04,
       emissive: '#685124', emissiveIntensity: .16, transparent: true, depthWrite: false }),
     new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, depthWrite: false, toneMapped: false }),
   ];
+  for(const material of materials) material.opacity=1;
   const meshes = [new THREE.InstancedMesh(jellyGeometry, materials[0], jellyCount),
     new THREE.InstancedMesh(sparkGeometry, materials[1], sparkCount)];
   for (const mesh of meshes) { mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }

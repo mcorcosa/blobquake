@@ -1,5 +1,9 @@
 import { maxEvolution, isEvolution } from './roster.js';
 import { findSpawnPoint } from './spawn-placement.js';
+import { getArena, resolveArenaContact } from './arenas.js';
+
+export const fullCharge = 5;
+export const styleMultiplier = charge => 1 + charge / fullCharge;
 
 export const config = Object.freeze({
   halfWidth: 3.4,
@@ -30,8 +34,15 @@ export const config = Object.freeze({
   shockwaveBaseKick: 4.2,
   shockwaveMaxKick: 6.2,
   shockwaveSpeedCap: 22,
+  implosionDuration: .4,
+  styleKick: 11,
+  styleWaveDuration: .32,
   ultimateDuration: 0.9,
   ultimateKick: 12.5,
+  ultimateProtectionDuration: 8,
+  ultimateProtectionMargin: .65,
+  ultimateProtectionAcceleration: 24,
+  ultimateProtectionExitSpeed: 6,
 });
 
 export function radiusFor(value, settings = config) {
@@ -39,26 +50,55 @@ export function radiusFor(value, settings = config) {
   return settings.maxRadius * raw / (raw + settings.maxRadius - settings.baseRadius);
 }
 
+const nextBlobWeights = [24, 20, 16, 13, 10, 8, 6, 3];
+
 export function generateValue(highest, random = Math.random) {
   if (highest <= 2) return 2;
-  const availableTiers = Math.log2(Math.min(highest, maxEvolution)) - 1;
-  const tier = Math.min(availableTiers - 1, Math.floor(random() * availableTiers));
-  return 2 ** (tier + 1);
+  const availableTiers = Math.min(nextBlobWeights.length, Math.log2(highest) - 1);
+  const weights = nextBlobWeights.slice(0, availableTiers);
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const draw = random();
+  let cumulative = 0;
+  for (let tier = 0; tier < weights.length; tier++) {
+    cumulative += weights[tier];
+    if (draw < cumulative / total) return 2 ** (tier + 1);
+  }
+  return 2 ** weights.length;
 }
 
 export class PoolGame {
-  constructor({ random = Math.random, settings = config, discovered = [], onDiscover = () => {} } = {}) {
+  constructor({ random = Math.random, settings = config, table, discovered = [], onDiscover = () => {}, onProgress } = {}) {
     this.random = random;
-    this.settings = settings;
+    this.baseSettings = settings;
+    this.settings = table ? this.settingsFor(table) : settings;
     this.discovered = new Set([2, ...discovered.filter(isEvolution)]);
     this.onDiscover = onDiscover;
+    this.onProgress = onProgress;
+    this.reset();
+  }
+
+  settingsFor(id) {
+    const arena = getArena(id);
+    return {...this.baseSettings, arena, spawnZ:arena.id==='classic'?this.baseSettings.spawnZ:arena.spawnZ};
+  }
+
+  get tableId() { return this.settings.arena?.id ?? 'classic'; }
+
+  setTable(id) {
+    this.settings = this.settingsFor(id);
     this.reset();
   }
 
   reset() {
+    this.shot = null;
+    this.shotCount = 0;
+    this.charge = 0;
+    this.implosion = null;
     this.balls = [];
     this.mergeEvents = [];
     this.shockwaves = [];
+    this.ultimateProtectionFor = 0;
+    this.ultimateProtectionHitIds = new Set();
     this.score = 0;
     this.highest = 2;
     this.nextValue = 2;
@@ -68,6 +108,7 @@ export class PoolGame {
     this.launchId = null;
     this.launchLeftZone = false;
     this.phase = 'ready';
+    this.onProgress?.({type:'run',table:this.tableId});
     this.spawnNext();
   }
 
@@ -79,6 +120,7 @@ export class PoolGame {
     if (!isEvolution(value) || this.discovered.has(value)) return;
     this.discovered.add(value);
     this.onDiscover(this.discovered);
+    this.onProgress?.({type:'discovery',count:this.discovered.size});
   }
 
   react(ball, reaction, duration) {
@@ -115,6 +157,13 @@ export class PoolGame {
 
   spawnNext() {
     const position = this.findSpawnPosition();
+    if (this.shot) {
+      if (!this.shot.merges && !this.shot.discharged) this.charge = Math.max(0, this.charge - 1);
+      this.onProgress?.({type:'shot-end',merges:this.shot.merges,escaped:this.shot.threatened && !this.spawnWarning && !!position});
+      this.shot = null;
+    }
+    this.ultimateProtectionFor = 0;
+    this.ultimateProtectionHitIds.clear();
     this.launchId = null;
     this.launchLeftZone = false;
     if (!position) {
@@ -129,6 +178,7 @@ export class PoolGame {
     this.currentId = ball.id;
     this.nextValue = generateValue(this.highest, this.random);
     this.phase = 'ready';
+    this.reportBoard();
     return true;
   }
 
@@ -139,9 +189,17 @@ export class PoolGame {
         length === 0 || !Number.isFinite(power) || power <= 0) return false;
 
     const { minShotSpeed, maxShotSpeed } = this.settings;
+    this.shotCount++;
+    this.shot = {
+      power: Math.min(power, 1), threatened: this.spawnWarning, merges: 0,
+      waves: 0, independent: 0, traces: new Map(),
+      charge: this.charge, banked: false, contacted: false, discharged: false,
+    };
     const speed = minShotSpeed + (maxShotSpeed - minShotSpeed) * Math.min(power, 1);
     ball.vx = dx / length * speed;
     ball.vz = dz / length * speed;
+    this.ultimateProtectionFor = 0;
+    this.ultimateProtectionHitIds.clear();
     this.phase = 'moving';
     this.launchId = ball.id;
     this.launchLeftZone = false;
@@ -161,7 +219,9 @@ export class PoolGame {
     }
 
     this.resolveContacts();
+    if (this.implosion) this.advanceImplosion(dt);
     this.advanceShockwaves(dt);
+    if (this.ultimateProtectionFor > 0) this.advanceUltimateProtection(dt);
 
     const { rollingDeceleration, linearDamping, stopSpeed, settleTime } = this.settings;
     for (const ball of this.balls) {
@@ -178,13 +238,19 @@ export class PoolGame {
       this.launchLeftZone = !launched || !this.isNearSpawnZone(launched);
     }
 
-    const moving = this.shockwaves.length > 0 || this.balls.some(ball => ball.vx !== 0 || ball.vz !== 0);
+    const moving = this.implosion || this.shockwaves.length > 0 || this.balls.some(ball => ball.vx !== 0 || ball.vz !== 0);
     this.settledFor = moving ? 0 : this.settledFor + dt;
     if (this.settledFor >= settleTime) this.spawnNext();
   }
 
   keepInBounds(ball) {
     const { halfWidth, halfLength, cushionRestitution } = this.settings;
+    if (this.tableId !== 'classic') {
+      resolveArenaContact(this.settings.arena,ball,cushionRestitution,kind=>{
+        this.react(ball,'surprise',.22); this.recordBounce(ball,kind);
+      });
+      return;
+    }
     const xLimit = halfWidth - ball.radius;
     const zLimit = halfLength - ball.radius;
     if (Math.abs(ball.x) > xLimit) {
@@ -193,6 +259,7 @@ export class PoolGame {
       if (side * ball.vx > 0) {
         ball.vx *= -cushionRestitution;
         this.react(ball, 'surprise', .22);
+        this.recordBounce(ball,'cushion');
       }
     }
     if (Math.abs(ball.z) > zLimit) {
@@ -201,6 +268,7 @@ export class PoolGame {
       if (side * ball.vz > 0) {
         ball.vz *= -cushionRestitution;
         this.react(ball, 'surprise', .22);
+        this.recordBounce(ball,'cushion');
       }
     }
   }
@@ -222,6 +290,17 @@ export class PoolGame {
             const contact = a.radius + b.radius;
             if (distance > contact) continue;
 
+            if (this.shot && !this.shot.contacted && (a.id === this.launchId || b.id === this.launchId)) {
+              this.shot.contacted = true;
+              if (this.shot.charge === fullCharge) {
+                this.implosion = {
+                  x: a.x + dx * a.radius / contact, z: a.z + dz * a.radius / contact,
+                  reach: 2 * this.settings.halfWidth / 3,
+                  age: 0, duration: this.settings.implosionDuration,
+                };
+              }
+            }
+
             if (a.value === b.value) {
               this.merge(i, j);
               merged = true;
@@ -242,6 +321,7 @@ export class PoolGame {
   merge(i, j) {
     const a = this.balls[i];
     const b = this.balls[j];
+    const threatenedBefore = this.onProgress && this.spawnWarning;
     const retention = this.settings.mergeVelocityRetention;
     if (a.value === maxEvolution) {
       const event = {
@@ -252,11 +332,13 @@ export class PoolGame {
       this.balls.splice(i, 1);
       this.highest = maxEvolution;
       this.discover(maxEvolution);
-      this.score += event.value;
+      if (this.shot) this.shot.ultimate = true;
       this.settledFor = 0;
+      this.ultimateProtectionFor = this.settings.ultimateProtectionDuration;
       event.shockwave = this.createShockwave(event);
       this.shockwaves.push(event.shockwave);
       this.mergeEvents.push(event);
+      this.recordMerge(a,b,event,null,threatenedBefore);
       return;
     }
     const ball = this.createBall(
@@ -272,17 +354,90 @@ export class PoolGame {
     this.highest = Math.max(this.highest, ball.value);
     this.discover(ball.value);
     this.react(ball, 'merge', .60);
-    this.score += ball.value;
     this.settledFor = 0;
     for (const wave of this.shockwaves) {
       if (wave.hitIds.has(a.id) || wave.hitIds.has(b.id)) wave.hitIds.add(ball.id);
     }
+    if (this.ultimateProtectionHitIds.has(a.id) || this.ultimateProtectionHitIds.has(b.id)) {
+      this.ultimateProtectionHitIds.add(ball.id);
+    }
     const shockwave = this.createShockwave(ball);
     if (shockwave) this.shockwaves.push(shockwave);
-    this.mergeEvents.push({
+    const event = {
       id: ball.id, x: ball.x, z: ball.z, radius: ball.radius,
       previousRadius: a.radius, value: ball.value, shockwave,
+    };
+    this.mergeEvents.push(event);
+    this.recordMerge(a,b,event,ball,threatenedBefore);
+  }
+
+  reportBoard() {
+    this.onProgress?.({type:'board',values:[...new Set(this.balls.map(b=>b.value))]});
+  }
+
+  trace(ball) {
+    if (!this.shot.traces.has(ball.id)) this.shot.traces.set(ball.id,{cushions:0,bumpers:0,deflected:false,waveInduced:false,merged:false});
+    return this.shot.traces.get(ball.id);
+  }
+
+  recordBounce(ball,kind) {
+    if (!this.shot || kind==='crater') return;
+    if (kind === 'cushion' && ball.id === this.launchId && !this.shot.contacted) this.shot.banked = true;
+    this.trace(ball)[kind==='bumper'?'bumpers':'cushions']++;
+  }
+
+  recordMerge(a,b,event,result,threatenedBefore) {
+    // The meter can move mid-shot. Every award still uses launch pressure.
+    event.award = Math.round(event.value * styleMultiplier(this.shot?.charge ?? 0));
+    this.score += event.award;
+    if (this.shot) {
+      this.shot.merges++;
+      if (this.shot.charge < fullCharge && (this.shot.merges > 1 || this.shot.banked)) {
+        this.charge = Math.min(fullCharge, this.charge + 1);
+      }
+    }
+    if (!this.onProgress) return;
+    if (this.shot) {
+      const ta=this.trace(a),tb=this.trace(b),shot=this.shot;
+      const combined={cushions:Math.max(ta.cushions,tb.cushions),bumpers:Math.max(ta.bumpers,tb.bumpers),
+        deflected:ta.deflected||tb.deflected,waveInduced:ta.waveInduced||tb.waveInduced,merged:true};
+      if (!ta.merged&&!tb.merged) shot.independent++;
+      if(event.shockwave) shot.waves++;
+      const panicWave=!!event.shockwave && (threatenedBefore||this.spawnWarning) && Math.hypot(event.x,event.z-this.settings.spawnZ)<=this.settings.spawnZoneRadius;
+      this.onProgress({type:'merge',...combined,value:event.value,award:event.award,score:this.score,ultimate:!!event.ultimate,
+        wave:!!event.shockwave,power:shot.power,z:event.z,panicWave,shotMerges:shot.merges,shotWaves:shot.waves,independentPairs:shot.independent});
+      shot.traces.delete(a.id); shot.traces.delete(b.id);
+      if(result) shot.traces.set(result.id,combined);
+    }
+    this.reportBoard();
+  }
+
+  advanceImplosion(dt) {
+    const field = this.implosion;
+    field.age += dt;
+    // Damped attraction gathers nearby blobs without tunneling or teleporting.
+    const damping = Math.exp(-13 * dt);
+    for (const ball of this.balls) {
+      const dx = field.x - ball.x, dz = field.z - ball.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > field.reach) continue;
+      const pull = (1 - damping) * 5 * (1 - .5 * distance / field.reach);
+      ball.vx = ball.vx * damping + dx * pull;
+      ball.vz = ball.vz * damping + dz * pull;
+    }
+    if (field.age + 1e-9 < field.duration) return;
+    this.implosion = null;
+    this.shot.discharged = true;
+    this.charge = 2;
+    this.shockwaves.push({
+      style: true, x: field.x, z: field.z, startRadius: 0, radius: 0, reach: field.reach,
+      duration: this.settings.styleWaveDuration, kick: this.settings.styleKick,
+      age: 0, hitIds: new Set(), pushed: 0,
     });
+    this.shot.waves++;
+    this.onProgress?.({type:'wave-start',shotWaves:this.shot.waves,power:this.shot.power,z:field.z,
+      panicWave:this.spawnWarning&&Math.hypot(field.x,field.z-this.settings.spawnZ)<=this.settings.spawnZoneRadius});
+    this.ultimateProtectionFor = this.settings.ultimateProtectionDuration;
   }
 
   createShockwave(ball) {
@@ -304,6 +459,7 @@ export class PoolGame {
       ultimate: Boolean(ball.ultimate),
       age: 0,
       hitIds: new Set([ball.id]),
+      pushed: 0,
     };
   }
 
@@ -322,10 +478,15 @@ export class PoolGame {
         if (edge > wave.radius || distance < 1e-8) continue;
 
         wave.hitIds.add(ball.id);
+        if ((wave.ultimate || wave.style) && this.ultimateProtectionFor > 0) this.ultimateProtectionHitIds.add(ball.id);
         const falloff = 1 - Math.max(0, edge - wave.startRadius) / (wave.reach - wave.startRadius);
-        const massFactor = Math.min(1.25, Math.max(0.35, Math.sqrt(wave.value / ball.value) * 0.65));
+        const massFactor = wave.style ? 1 : Math.min(1.25, Math.max(0.35, Math.sqrt(wave.value / ball.value) * 0.65));
         const distanceFactor = Math.max(0, falloff) ** 1.2;
-        const kick = wave.kick * (wave.ultimate ? .32 + .68 * distanceFactor : distanceFactor) * massFactor;
+        const kick = wave.kick * (wave.ultimate || wave.style ? .32 + .68 * distanceFactor : distanceFactor) * massFactor;
+        if (kick > 1e-8) {
+          wave.pushed++;
+          if (this.shot) this.trace(ball).waveInduced=true;
+        }
         ball.vx += dx / distance * kick;
         ball.vz += dz / distance * kick;
         if (kick > .1) this.react(ball, 'terror', wave.ultimate ? .85 : .55);
@@ -336,7 +497,60 @@ export class PoolGame {
         }
       }
     }
-    this.shockwaves = this.shockwaves.filter(wave => wave.age < wave.duration);
+    this.shockwaves = this.shockwaves.filter(wave => {
+      if(wave.age < wave.duration) return true;
+      this.onProgress?.({type:'wave-end',pushed:wave.pushed});
+      return false;
+    });
+  }
+
+  advanceUltimateProtection(dt) {
+    const { spawnZ, spawnZoneRadius, halfWidth, ultimateProtectionMargin,
+      ultimateProtectionAcceleration, ultimateProtectionExitSpeed, shockwaveSpeedCap } = this.settings;
+    const activeStep = Math.min(dt, this.ultimateProtectionFor);
+    this.ultimateProtectionFor = Math.max(0, this.ultimateProtectionFor - dt);
+    const blastTraveling = this.shockwaves.some(wave => wave.ultimate || wave.style);
+    for (const ball of this.balls) {
+      // While a blast is traveling, its actual contact must precede steering.
+      // Once the arena-wide wave finishes, protect against late returns and chains.
+      const localOnly = this.shot?.discharged && !this.shot.ultimate;
+      if ((blastTraveling || localOnly) && !this.ultimateProtectionHitIds.has(ball.id)) continue;
+      const dx = ball.x, dz = ball.z - spawnZ;
+      const distance = Math.hypot(dx, dz);
+      const reach = spawnZoneRadius + ball.radius + ultimateProtectionMargin;
+      if (distance >= reach) continue;
+
+      let nx = dx, nz = dz;
+      // Behind the circle the rear cushion blocks radial escape. Bias the
+      // flow along its sides and toward the arena instead of into that wall.
+      if (dz >= 0) {
+        const side = Math.sign(dx) || (ball.id % 2 ? 1 : -1);
+        nx += side * dz * .9;
+        nz = -Math.max(.18, dz * .45);
+      }
+      if (distance < .15) nz = -.25;
+      const sideRoom = halfWidth - ball.radius - Math.abs(ball.x);
+      if (sideRoom < .30 && nx * dx > 0) {
+        nx *= Math.max(0, sideRoom / .30);
+        nz = Math.min(nz, -.6);
+      }
+      const length = Math.hypot(nx, nz);
+      nx /= length;
+      nz /= length;
+      const pressure = 1 - distance / reach;
+      const outward = ball.vx * nx + ball.vz * nz;
+      const acceleration = Math.min(ultimateProtectionAcceleration,
+        (ultimateProtectionExitSpeed - outward) * 7,
+        ultimateProtectionAcceleration * pressure * (1 + Math.max(0, -outward) * .06));
+      if (acceleration <= 0) continue;
+      ball.vx += nx * acceleration * activeStep;
+      ball.vz += nz * acceleration * activeStep;
+      const speed = Math.hypot(ball.vx, ball.vz);
+      if (speed > shockwaveSpeedCap) {
+        ball.vx *= shockwaveSpeedCap / speed;
+        ball.vz *= shockwaveSpeedCap / speed;
+      }
+    }
   }
 
   rebound(a, b, nx, nz, overlap) {
@@ -351,6 +565,12 @@ export class PoolGame {
 
     const closing = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
     if (closing >= 0) return;
+    if (this.shot && closing < -.01) {
+      const ta=this.trace(a),tb=this.trace(b);
+      const cushions=Math.max(ta.cushions,tb.cushions),bumpers=Math.max(ta.bumpers,tb.bumpers),waveInduced=ta.waveInduced||tb.waveInduced;
+      Object.assign(ta,{cushions,bumpers,waveInduced,deflected:true});
+      Object.assign(tb,{cushions,bumpers,waveInduced,deflected:true});
+    }
     if (closing < -.1) {
       this.react(a, 'surprise', .24);
       this.react(b, 'surprise', .24);

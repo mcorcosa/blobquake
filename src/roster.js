@@ -1,16 +1,16 @@
-// The first four follow the approved jelly troublemakers lineup.
+// Owner-approved 20 December lineup, from left to right.
 export const roster = Object.freeze([
-  { value: 2, name: 'Sprout', color: '#78e719', light: '#eaff73', personality: 'cheerful' },
-  { value: 4, name: 'Splash', color: '#09c2ed', light: '#9cfaff', personality: 'cheeky' },
-  { value: 8, name: 'Grump', color: '#ff8b18', light: '#ffdc6b', personality: 'grumpy' },
-  { value: 16, name: 'Rascal', color: '#aa39fa', light: '#f99cff', personality: 'chaotic' },
-  { value: 32, name: 'Taffy', color: '#f64daa', light: '#ffd0ea', personality: 'shy' },
-  { value: 64, name: 'Spark', color: '#f4cc20', light: '#fff6a0', personality: 'proud' },
-  { value: 128, name: 'Ripple', color: '#0bd6a7', light: '#a1ffdb', personality: 'dreamy' },
-  { value: 256, name: 'Ember', color: '#f04439', light: '#ffb080', personality: 'fiery' },
-  { value: 512, name: 'Orbit', color: '#425edb', light: '#a9b5ff', personality: 'curious' },
-  { value: 1024, name: 'Nimbus', color: '#e5f1ff', light: '#ffffff', personality: 'gentle' },
-  { value: 2048, name: 'Quasar', color: '#f166e6', light: '#fff1aa', personality: 'wild' },
+  { value: 2, name: 'Sprout', color: '#d6fa4a', light: '#f5ff9b', personality: 'excitable' },
+  { value: 4, name: 'Splash', color: '#72d9b6', light: '#d0fff0', personality: 'sarcastic' },
+  { value: 8, name: 'Grump', color: '#aaa0f4', light: '#ddd7ff', personality: 'nervous' },
+  { value: 16, name: 'Rascal', color: '#7540f5', light: '#c4a0ff', personality: 'chaotic' },
+  { value: 32, name: 'Taffy', color: '#d783cb', light: '#ffd0f3', personality: 'bashful' },
+  { value: 64, name: 'Spark', color: '#963b78', light: '#f597d5', personality: 'boisterous' },
+  { value: 128, name: 'Ripple', color: '#e6eb38', light: '#fffca0', personality: 'grumpy' },
+  { value: 256, name: 'Ember', color: '#258d70', light: '#94ffce', personality: 'scheming' },
+  { value: 512, name: 'Orbit', color: '#f0e9fc', light: '#fff8ff', personality: 'dreamy', finish: 'opal' },
+  { value: 1024, name: 'Nimbus', color: '#221331', light: '#a66de0', personality: 'deadpan', finish: 'smoked' },
+  { value: 2048, name: 'Quasar', color: '#7424b7', light: '#d889ff', personality: 'theatrical', finish: 'cosmic' },
 ]);
 
 export const maxEvolution = roster.at(-1).value;

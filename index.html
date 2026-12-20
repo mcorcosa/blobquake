@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#102b55">
+    <meta name="theme-color" content="#221331">
     <title>Blobquake</title>
     <link rel="stylesheet" href="/src/style.css">
     <script type="importmap">
@@ -18,8 +18,10 @@
       <header class="hud">
         <div class="score-card">
           <h1><span>Blob</span><em>quake</em></h1>
-          <p class="tagline">Blob. Blob. BOOM!</p>
-          <div class="score-row"><span class="score-label">SCORE</span><output id="score" aria-label="Score">0</output></div>
+          <div class="score-row">
+            <span class="score-label">SCORE<output id="style-multiplier" aria-label="Style multiplier">×1.0</output></span>
+            <output id="score" aria-label="Score">0</output>
+          </div>
         </div>
         <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Mute merge sounds" aria-pressed="false">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -29,14 +31,24 @@
           </svg>
         </button>
         <div class="next-card">
-          <div class="next-label">NEXT</div>
           <canvas id="next-ball" class="next-ball" role="img" aria-label="Next creature"></canvas>
+          <div class="next-label">NEXT</div>
         </div>
       </header>
       <section class="evolutions" aria-label="Evolution tracker">
-        <div class="evolution-label">EVOLUTIONS</div>
         <div id="tracker" class="tracker"></div>
       </section>
+      <nav class="player-strip" aria-label="Player progression">
+        <div class="level-cell">
+          <button id="achievements-toggle" class="level-button" type="button" aria-label="Open achievement book">
+            <strong id="player-level">LV 1</strong>
+            <span class="level-detail"><span id="player-xp">0 / 50 XP</span><span class="level-track"><i id="level-fill"></i></span></span>
+            <span class="book-icon" aria-hidden="true">▤</span>
+          </button>
+          <span id="achievement-notice" class="achievement-notice" role="status" aria-live="polite" aria-atomic="true" hidden></span>
+        </div>
+        <button id="tables-toggle" class="table-button" type="button" aria-label="Choose a table"><span id="current-table">Classic</span><span aria-hidden="true">⌄</span></button>
+      </nav>
       <section id="playfield" class="playfield" aria-label="Blobquake arena">
         <div id="canvas-host" class="canvas-host"></div>
         <div id="game-over" class="game-over" hidden>
@@ -53,6 +65,10 @@
         <div id="power" class="power" aria-hidden="true"><div id="power-fill"></div></div>
         <p id="status" aria-live="polite">Drag back, release · Keep circle clear</p>
       </footer>
+      <dialog id="progress-dialog" class="progress-dialog" aria-labelledby="progress-title">
+        <header class="progress-header"><div><h2 id="progress-title"></h2><p id="progress-subtitle"></p></div><button id="progress-close" type="button" aria-label="Close">×</button></header>
+        <div id="progress-content" class="progress-content"></div>
+      </dialog>
     </main>
     <script type="module" src="/src/main.js"></script>
   </body>

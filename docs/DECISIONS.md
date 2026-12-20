@@ -7,8 +7,8 @@ Authority for MP3D-001–005 is the PM (chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848f
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
 | MP3D-001 | Confirmed decision | Shoot numbered balls directly from a fixed shooting origin, with no cue ball. Drag backward to aim and set power, then release to shoot. The table is fully enclosed with bouncy cushions and no pockets. The original visible numbering is superseded for the creature design by [MP3D-011](#creature-appearance-and-rolling--19-december-2026), and the fixed origin by [MP3D-023](#protected-shooting-circle-and-first-turn-aim--19-december-2026). |
-| MP3D-002 | Confirmed decision | Equal-value balls merge into one ball with double their value. Larger numbers have physically larger balls. Every merge adds its resulting value to the score, including merges that occur in a chain reaction. The approved top-tier exception for two 2048 creatures is [MP3D-015](#ultimate-blobquake-and-evolution-tracker--19-december-2026). |
-| MP3D-003 | Confirmed decision | Each run starts with an empty table and value 2. Forming a larger value unlocks that tier for the current run. Newly generated values are selected from unlocked tiers excluding the largest unlocked value, with 2 available at initial start. Show one upcoming ball above the table. The next ball spawns only after all balls and merge chains settle. Play is endless and ends when the next ball cannot spawn. [MP3D-017](#ultimate-blobquake-and-evolution-tracker--19-december-2026) confirms that permanent tracker discoveries coexist with run-local gameplay progression. [MP3D-023](#protected-shooting-circle-and-first-turn-aim--19-december-2026) supersedes loss at a single blocked spawn point with loss when no legal placement for the actual next creature exists in the protected shooting circle. |
+| MP3D-002 | Confirmed decision | Equal-value balls merge into one ball with double their value. Larger numbers have physically larger balls. Every merge adds its resulting value to the score, including merges that occur in a chain reaction. The top-tier exception is [MP3D-015](#ultimate-blobquake-and-evolution-tracker--19-december-2026). [MP3D-036](#style-pressure--20-december-2026) refines the score award with a style multiplier while retaining physical merge values. |
+| MP3D-003 | Confirmed decision | Each run starts with an empty table and value 2. Forming a larger value unlocks that tier for the current run. Newly generated values are selected from unlocked tiers excluding the largest unlocked value, with 2 available at initial start. Show one upcoming ball above the table. The next ball spawns only after all balls and merge chains settle. Play is endless and ends when the next ball cannot spawn. [MP3D-017](#ultimate-blobquake-and-evolution-tracker--19-december-2026) confirms that permanent tracker discoveries coexist with run-local gameplay progression. [MP3D-023](#protected-shooting-circle-and-first-turn-aim--19-december-2026) supersedes loss at a single blocked spawn point with loss when no legal placement for the actual next creature exists in the protected shooting circle. [MP3D-027](#weighted-next-creature--20-december-2026) refines next-creature eligibility and relative likelihood. |
 | MP3D-004 | Confirmed decision | Use a nearly top-down, slightly tilted 3D camera optimized for portrait mobile. The visual direction is an original Roblox-like style. |
 | MP3D-005 | Confirmed decision | The owner explicitly approved development of the first prototype so they can evaluate the core loop and feel. Further development and delegation require owner approval as recorded at project initiation. |
 
@@ -49,7 +49,7 @@ Authority for MP3D-013 is the owner's direct confirmation of distinct blob perso
 | --- | --- | --- |
 | MP3D-011 | Confirmed decision | The approved jelly creatures have no visible value numbers. Values remain internal and continue to determine equal-value matching, doubling, score awards and tier progression under MP3D-002/003, with the top-tier exception in MP3D-015. Each creature has a face fixed to one location on its surface. As the body rolls during movement, the face rolls with it and can rotate out of view. The original settling direction was to settle upright with a small jelly wobble so the face is visible again. That upright-settling clause is superseded by [MP3D-019](#jelly-appearance-and-motion--19-december-2026). This supersedes visible numbering from MP3D-001 and the rolling number marks in MP3D-007. |
 | MP3D-012 | Confirmed decision | Jelly creatures have dynamic emotional reactions. Aiming evokes nervous anticipation. Rolling evokes excitement or panic. Collision evokes brief surprise. Merging evokes mischievous satisfaction. Nearby blobs reacting to a shockwave show pure terror. These expressions follow the fixed surface face and body rolling in MP3D-011, with the natural final roll pose in MP3D-019. |
-| MP3D-013 | Confirmed decision | Each evolution has a distinct personality that influences how it expresses the five approved reactions in MP3D-012. Green is hyperactive and cheerful. Blue is cheeky and sarcastic. Orange is grumpy and easily angered. Purple is chaotic and mischievous. |
+| MP3D-013 | Confirmed decision | Each evolution has a distinct personality that influences how it expresses the five approved reactions in MP3D-012. The earlier directions were green hyperactive and cheerful, blue cheeky and sarcastic, orange grumpy and easily angered, purple chaotic and mischievous. The approved ordered roster in MP3D-035 supersedes these initial mappings. |
 
 ## Initial evolution roster — 19 December 2026
 
@@ -57,7 +57,7 @@ Authority for MP3D-014 is the owner's direct confirmation in PM chat `01a28e41-4
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-014 | Confirmed decision | The initial creature roster has 11 evolutions with hidden internal values **2, 4, 8, 16, 32, 64, 128, 256, 512, 1024 and 2048**. The first four proposed colors in order (green, blue, orange, purple) remain a working suggestion used in local V2. The outcome of two 2048 blobs meeting in endless mode is resolved by [MP3D-015](#ultimate-blobquake-and-evolution-tracker--19-december-2026) (MP3D-Q005). |
+| MP3D-014 | Confirmed decision | The initial creature roster has 11 evolutions with hidden internal values **2, 4, 8, 16, 32, 64, 128, 256, 512, 1024 and 2048**. The first four proposed colors in order (green, blue, orange, purple) were a working suggestion used in early local V2, superseded by MP3D-035. Two 2048 blobs meeting in endless mode is resolved by [MP3D-015](#ultimate-blobquake-and-evolution-tracker--19-december-2026) (MP3D-Q005). |
 
 ## Ultimate Blobquake and evolution tracker — 19 December 2026
 
@@ -65,7 +65,7 @@ Authority for MP3D-015–017 is the owner's direct confirmation of the three lin
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-015 | Confirmed decision | When two creatures of internal value 2048 merge, trigger the ultimate Blobquake with a massive physical shockwave, award 4096 points and remove both creatures. This is the exception to the standard doubling rule in MP3D-002. There is no resulting 4096 creature. The endless run continues under the existing settled next-ball spawn rule (MP3D-003). |
+| MP3D-015 | Confirmed decision | When two creatures of internal value 2048 merge, trigger the ultimate Blobquake with a massive physical shockwave, award 4096 base points and remove both creatures. This is the exception to the standard doubling rule in MP3D-002. Style Pressure (MP3D-036) can modify the actual score award. There is no resulting 4096 creature. The endless run continues under the existing settled next-ball spawn rule (MP3D-003). |
 | MP3D-016 | Confirmed decision | Show a compact evolution tracker displaying creatures discovered so far and silhouettes for undiscovered evolutions. |
 | MP3D-017 | Confirmed decision | Discovered creatures stay permanently revealed in the evolution tracker across runs. Gameplay progression resets with each new run under MP3D-003. |
 
@@ -128,3 +128,175 @@ Authority for MP3D-023 is the owner's direct requests in PM chat `01a28e41-4bb3-
 | MP3D-023 | Confirmed decision | Display a shorter power-colored aim guide showing at most the first trajectory change. Show a protected shooting circle that warns with a pulse when other blobs approach or occupy it. After motion and waves settle, the actual next blob may appear in any legal location within that circle. Continue the run whenever a legal placement fits, including partial occupation of the circle. Lose only if no legal placement remains for the next blob. This replaces the fixed-origin and blocked-point clauses of MP3D-001/003 and retains the other rules, Ultimate and spectacle. |
 
 The PM accepted the local protected-spawn revision for owner playtest. Circle containment of the next center with the entire physical footprint clear of walls and other blobs, deterministic closest legal placement, exact tangency handling, radius, pulse and guide dimensions are implementation choices. [Protected-spawn handoff](../../docs/handoffs/2026-12-19-blobquake-protected-spawn.md) and [first-turn correction](../../docs/handoffs/2026-12-19-blobquake-short-guide-spectacle.md#dated-correction--2026-12-19-first-trajectory-change-only).
+
+## Aim guide, table framing and landscape — 20 December 2026
+
+Authority for MP3D-024 is the owner's direct requests in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-slim-rails-landscape`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-024 | Confirmed decision | Extend the active aim-dot guide by 50% relative to the protected-spawn version, retaining power and first-turn cues. At a direction change, remove the arrow and oversized turn dot. Maximize the table's usable visual width, make its edges thinner and improve the landscape play layout so the table is useful at that orientation. The existing physical board, shot and protected-spawn rules remain applicable. |
+
+The earlier local landscape experiment used a left-to-right camera and right-side HUD, superseded by MP3D-026. Exact rail and camera fit tuning remain provisional. [Aim corrections](../../docs/handoffs/2026-12-19-blobquake-protected-spawn.md), [full-width correction](../../docs/handoffs/2026-12-19-blobquake-jewel-lighting.md), [slim-rails/landscape handoff](../../docs/handoffs/2026-12-20-blobquake-slim-rails-landscape.md).
+
+## Subtle Ultimate shooting-circle protection — 20 December 2026
+
+Authority for MP3D-025 is the owner's direct feedback in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-ultimate-circle`. The owner wants the Ultimate to feel rewarding and avoid punishing the player through its random blast aftermath.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-025 | Confirmed decision | During the Ultimate Blobquake, the protected shooting circle subtly repels nearby blobs, helping keep the launch area clear without an evident visual cue. The physical Ultimate and score rule (MP3D-015), settling and legal-placement loss rule (MP3D-023) remain in effect. |
+
+The accepted local implementation uses bounded velocity steering, gated by actual blast contact while the wave travels and available for late rebounds/chains after wave completion. Its tuning is provisional, and a legal fit is still required for the next spawn. [Ultimate-circle handoff](../../docs/handoffs/2026-12-20-blobquake-ultimate-circle-repulsion.md).
+
+## Upright layout in every orientation — 20 December 2026
+
+Authority for MP3D-026 is the owner's direct confirmation in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-upright-layout`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-026 | Confirmed decision | Keep the portrait layout in landscape too. Use upright table framing, bottom-to-top shooting and a stacked HUD in every orientation. This supersedes the provisional horizontal camera/right-side HUD under MP3D-024. Its guide, thin rail and table-width directions remain, along with MP3D-025 Ultimate protection. |
+
+Local technical acceptance is documented in the [upright-layout correction](../../docs/handoffs/2026-12-20-blobquake-slim-rails-landscape.md#dated-correction--2026-12-20-upright-layout-in-every-orientation). Exact responsive column sizing remains provisional.
+
+## Weighted next creature — 20 December 2026
+
+Authority for MP3D-027 is the owner's direct confirmation in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-weighted-next`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-027 | Confirmed decision | Larger eligible NEXT creature tiers have progressively lower odds. Levels 9–11 (internal values 512, 1024 and 2048) can only be formed through merging. Retain the startup value 2, exclusion of the highest unlocked tier, preview timing, discovery/reset, legal placement and Ultimate rules. |
+
+The accepted local implementation uses relative weights `[24, 20, 16, 13, 10, 8, 6, 3]` for eligible levels 1–8, renormalized over the unlocked lower-tier subset. These exact weights are PM prototype tuning awaiting owner assessment. [Game source](../src/game.js), [test source](../test/game.test.js).
+
+## Plum & Lime palette — 20 December 2026
+
+Authority for MP3D-028 is the owner's approval in Blobquake Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f` on 20 December 2026, reported by the Art Director in decision `1eb357b0-4dff-4b78-bb9e-6df19ee3d148` and conveyed through PM assignment `record-blobquake-plum-lime-palette`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-028 | Confirmed decision | Use the Plum & Lime palette `#221331` / `#7540F5` / `#D6FA4A` for the UI, background and table. Exact application and mockup layout were initially proposals, followed by the Sticker Preview #4 selection in MP3D-033. The character lineup was subsequently approved in MP3D-035. |
+
+The visually reviewed concept-only reference is `C:/Users/Salam/.codex/generated_images/01a2934e-9bc0-73b2-b8ad-fce517b6c63f/exec-b5cffb2a-7e5f-4689-8ded-5fb5babc30dd.png`. The owner subsequently selected Sticker Preview #4 for implementation (MP3D-033).
+
+## Achievement stars and table unlocks — 20 December 2026
+
+Authority for MP3D-029 is the owner's direct approval in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-achievement-stars`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-029 | Superseded by MP3D-032 | Achievement milestones earn permanent stars across runs. Increasing the total automatically unlocks tables. Stars are cumulative and do not need to be spent. |
+
+**Historical proposal:** Classic, Crystal, Capsule, Hourglass, Butterfly, Volcano, Pinball and Infinity were proposed for mockup review. The table list and unlock thresholds remain open under MP3D-032.
+
+## Cosmetic coins — 20 December 2026
+
+Authority for MP3D-030 is the owner's direct approval in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-cosmetic-coins`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-030 | Superseded by MP3D-032 | Stars retain their cumulative, automatic table-unlock role under MP3D-029. Coins are spendable for cosmetics. |
+
+**Historical proposals:** cosmetic catalog, coin payouts, prices, claim flow and end-of-run rewards are retired from scope under MP3D-032. Table thresholds remain open.
+
+## Exclusive achievement cosmetics — 20 December 2026
+
+Authority for MP3D-031 is the owner's direct approval in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-exclusive-cosmetics`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-031 | Superseded by MP3D-032 | Include permanent achievement-only cosmetics as prestige rewards. These exclusives are unavailable for purchase. Cumulative star table unlocks (MP3D-029) and spendable coins for purchasable cosmetics (MP3D-030) remain. |
+
+Historical design targets, retired from current scope:
+
+| Achievement target | Exclusive cosmetic |
+| --- | --- |
+| 30 stars | Golden slime trail |
+| 45 stars | Supernova merge effect |
+| 60 stars | Legendary animated table theme |
+| First Ultimate | Cosmic trail |
+
+The shop and achievement-cosmetic proposals are retired under MP3D-032.
+
+## Achievement XP and player level — 20 December 2026
+
+Authority for MP3D-032 is the owner's direct confirmation in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-player-xp-and-sticker`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-032 | Confirmed decision | Achievements award XP that grows the persistent player level across runs. New tables automatically unlock at certain player levels. Progression rewards are tables only. This supersedes MP3D-029–031, retiring stars, coins, shop and cosmetic rewards including achievement exclusives. Character discovery, run score and in-run evolution progression remain separate and unchanged. |
+
+The initial approval did not authorize implementation. The subsequent owner approval of the concrete progression and table plan is recorded in MP3D-034.
+
+## Sticker Preview #4 — 20 December 2026
+
+Authority for MP3D-033 is the owner's direct selection and instruction “this one. implement” in Creative Manager chat `01a28e72-50d6-7dc2-87dc-c9695f9df9f8`, reported in completion `e57e3a0b-bcfd-485b-acb8-1f8052a18f1c`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-033 | Confirmed decision | Use the selected Sticker Preview #4 for the local Plum & Lime UI and arena. Preserve the actual game rules and creature discovery tracker. |
+
+The selected mockup was implemented and technically accepted for local owner playtest. Its discovery bar reflects permanent creature discoveries, separate from player XP. The gauge was initially decorative and subsequently became active under MP3D-036. [Sticker-preview handoff and reference](../../docs/handoffs/2026-12-20-blobquake-sticker-preview.md).
+
+## Player XP and table plan — 20 December 2026
+
+Authority for MP3D-034 is the owner's direct approval “its fine for now. implement” in PM chat `01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1`, recorded through `record-blobquake-player-xp-tables-and-roster`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-034 | Confirmed decision | Implement the initial 60 one-time achievements awarding a total of 6000 XP, 20 cumulative player levels and eight automatically unlocked tables. XP and levels advance automatically; table unlocks remain the only progression reward under MP3D-032. One-time achievements are the default, with no repeatables. |
+
+Approved cumulative XP thresholds for levels 1–20: **0, 50, 125, 225, 325, 450, 575, 725, 875, 1050, 1225, 1425, 1625, 1850, 2075, 2325, 2600, 2900, 3200, 3500**.
+
+| Table | Unlock level |
+| --- | ---: |
+| Classic | 1 |
+| Crystal | 2 |
+| Capsule | 4 |
+| Hourglass | 6 |
+| Butterfly | 9 |
+| Volcano | 12 |
+| Pinball | 16 |
+| Infinity | 20 |
+
+The approved achievement catalog/awards are defined in [progression.js](../src/progression.js) and table implementation in [arenas.js](../src/arenas.js). This is an accepted local implementation awaiting owner feel, physical-device and long-run validation.
+
+## Approved creature roster — 20 December 2026
+
+Authority for MP3D-035 is the owner's approval “i like them. update them in-game.” in Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, conveyed via the [approved roster handoff](../../docs/handoffs/2026-12-20-blobquake-approved-blob-roster.md).
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-035 | Confirmed decision | Use the approved [eleven-creature lineup](references/Blobquake-approved-roster-2026-12-20.png) in left-to-right tier order (values 2–2048), preserving hidden values, distinct personalities/reactions, hairless elastic bodies and the merge-only last three. The approved lineup supersedes earlier provisional color/personality mappings. |
+
+The local [roster.js](../src/roster.js) maps the order to lime, mint, lavender, electric violet, orchid, berry-plum, citron, emerald, opal, smoked plum and cosmic purple, with personalities excitable, sarcastic, nervous, chaotic, bashful, boisterous, grumpy, scheming, dreamy, deadpan and theatrical. Internal names remain. Shaders and small-scale expression stylization are implementation choices. The reference SHA-256 is `D8D5916DC5105D5442E7727E3016159C4A9F6C1F2963D8C58A07E9A92E90DFCD`.
+
+## Style Pressure — 20 December 2026
+
+Authority for MP3D-036 is the owner's approval of option B and instruction “i like B. let's drop back to x1.4 after the explosion. implement” in Creative Manager chat `01a28e72-50d6-7dc2-87dc-c9695f9df9f8`, conveyed via the [Style Pressure handoff](../../docs/handoffs/2026-12-20-blobquake-style-pressure.md).
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-036 | Confirmed decision | Style Pressure adds five score-multiplier increments of ×0.2 up to ×2. A bank merge gains one level, each extra merge gains one, ordinary single merge holds and a miss loses one. No time decay. Full charge arms the next shot; its first blob contact triggers a pull-in then explosion. Discharge drops the meter to ×1.4. Physical merge values and separate XP/discovery progression are retained. |
+
+For local playtest, the shot's launch multiplier applies to actual merges including Ultimate, with rounding per merge. No self-recharge from a blast. Pull/wave timing, impulse, scoring rounding and gauge/audio effects are current implementation choices. The PM accepted the integrated local baseline.
+
+## Smooth blobs and size-scaled light — 20 December 2026
+
+Authority for MP3D-037 is the owner's direct feedback in Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f` on 20 December 2026, reported in acceptance `77d5b2ee-dd4e-4ff7-ba8f-6ff1e7ce0e20` and conveyed through `record-blobquake-smooth-glow-and-merge-performance`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-037 | Confirmed decision | Remove decorative spots from the approved blob roster and make the jelly emit more light. Larger blobs emit stronger light and stronger floor glow. Preserve the approved lineup, expressions, rolling behavior and continuous material finishes. |
+
+The local smooth/glow refinement was accepted for owner playtest. Exact intensity, glow radius/material and optical finish are implementation choices. [Roster handoff, smooth-surface addendum](../../docs/handoffs/2026-12-20-blobquake-approved-blob-roster.md#2026-12-20-smooth-surface-and-size-scaled-light).
+
+## Tracker and NEXT body sizing — 20 December 2026
+
+Authority for MP3D-038 is the owner's direct approval in Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f` on 20 December 2026, reported in acceptance `664df3cb-af74-4c88-83f7-5550c07d4744` and conveyed through `record-blobquake-hud-scale`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-038 | Confirmed decision | The evolution tracker should show progressively larger creatures by tier. The NEXT preview should show the creature at its actual in-game body size. Discovery state and NEXT eligibility remain governed by MP3D-016/017/027. |
+
+The accepted local implementation measures the projected body at the nominal centered shooting origin of the selected arena, since the displaced legal launch position cannot be known before settling. Sticker border and floor glow are excluded. Tracker compression, responsive reserve and sizing method are implementation choices. [Roster handoff, HUD-scale addendum](../../docs/handoffs/2026-12-20-blobquake-approved-blob-roster.md#2026-12-20-tier-scaled-tracker-and-actual-size-next).

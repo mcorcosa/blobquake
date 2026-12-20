@@ -62,7 +62,7 @@ test('intersection search finds an off-grid tangent-only gap and rejects genuine
   assert.equal(findSpawnPoint(settings,radius,covered),null);
 });
 
-test('a large next creature uses a legal wall/circle intersection near the rear edge', () => {
+test('an oversized placement stress fixture uses a legal wall/circle intersection near the rear edge', () => {
   const game=new PoolGame();
   const blocker=game.createBall(64,0,4.2);
   const radius=radiusFor(2048);

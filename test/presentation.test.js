@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { applyBallRoll, fitPoolCamera, PoolView } from '../src/presentation.js';
+import { applyBallRoll, fitPoolCamera, tableOutlinePoints, PoolView } from '../src/presentation.js';
 import { visualReward } from '../src/feedback.js';
-import { blobSupport, expressionFor, sculptBlobPoint } from '../src/blobs.js';
+import { blobSupport, blobLighting, expressionFor, sculptBlobPoint, likelyBlobSkins } from '../src/blobs.js';
+import { PoolGame, radiusFor } from '../src/game.js';
 import { roster } from '../src/roster.js';
 import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, trailLifetime, updateJellyMotion } from '../src/jelly-motion.js';
 import { deformGelAxis } from '../src/gel-deform.js';
@@ -11,20 +12,19 @@ import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } 
 
 test('perspective fits both cushions and the apron and preserves raycast coordinates', () => {
   const camera = new THREE.PerspectiveCamera();
-  for (const [width, height] of [[382, 698], [320, 460], [520, 800]]) {
+  for (const [width, height] of [[390, 630], [320, 415], [520, 800], [300, 260], [560, 740], [1120, 1640]]) {
     fitPoolCamera(camera, width, height);
-    for (const x of [-4.035, 4.035]) {
-      for (const y of [-1.65, 0.51]) {
-        for (const z of [-7.255, 7.255]) {
-          const point = new THREE.Vector3(x, y, z).project(camera);
-          assert.ok(Math.abs(point.x) <= 0.971 && Math.abs(point.y) <= 0.971);
-        }
-      }
+    let maxX = 0;
+    for (const vertex of tableOutlinePoints()) {
+      const point = vertex.clone().project(camera);
+      maxX = Math.max(maxX, Math.abs(point.x));
+      assert.ok(Math.abs(point.x) <= 1 - 5 / width + 1e-8 && Math.abs(point.y) <= .971);
     }
-    const near = new THREE.Vector3(3.975, 0.51, 7.175).project(camera);
-    const far = new THREE.Vector3(3.975, 0.51, -7.175).project(camera);
-    assert.ok(near.x / far.x > 1.15, 'near cushion is visibly wider');
-    if (width === 382) assert.ok(near.x / far.x < 1.25, 'portrait perspective remains moderate');
+    if (width === 390) assert.ok(Math.abs((1 - maxX) * width / 2 - 2.5) < .1, 'near-full-width portrait fit');
+    const near = new THREE.Vector3(3.72, .31, 6.92).project(camera);
+    const far = new THREE.Vector3(3.72, .31, -6.92).project(camera);
+    assert.ok(near.y < far.y, 'shooting end remains at the bottom');
+    if (width === 390) assert.ok(near.x / far.x > 1.15 && near.x / far.x < 1.32, 'portrait perspective remains moderate');
     const raycaster = new THREE.Raycaster();
     const felt = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     for (const world of [new THREE.Vector3(0, 0, 4.98), new THREE.Vector3(-3, 0, -6), new THREE.Vector3(2, 0, 1)]) {
@@ -34,6 +34,20 @@ test('perspective fits both cushions and the apron and preserves raycast coordin
       assert.ok(hit.distanceTo(world) < 1e-8);
     }
   }
+});
+
+test('wide short viewport keeps upright screen drag aligned with the normal shooting direction', () => {
+  const camera = new THREE.PerspectiveCamera();
+  fitPoolCamera(camera, 300, 260);
+  const width = 300, height = 260;
+  const view = { camera, canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width, height }) },
+    pointer: new THREE.Vector2(), raycaster: new THREE.Raycaster(), dragPlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0) };
+  const screen = world => { const p = world.clone().project(camera); return [(p.x + 1) * width / 2, (1 - p.y) * height / 2]; };
+  const start = new THREE.Vector3(0, 0, 4), end = new THREE.Vector3(0, 0, 5);
+  const startPixels = screen(start), endPixels = screen(end);
+  assert.ok(endPixels[1] > startPixels[1], 'drag backward toward the bottom');
+  const a = PoolView.prototype.worldPoint.call(view, ...startPixels), b = PoolView.prototype.worldPoint.call(view, ...endPixels);
+  assert.ok(a.sub(b).distanceTo(new THREE.Vector3(0, 0, -1)) < 1e-8);
 });
 
 test('surface rotation follows traveled distance, reverses on rebound and holds at rest', () => {
@@ -267,6 +281,94 @@ test('personalities have distinct expressions across all five reactions', () => 
     assert.equal(new Set(reactions).size, 5);
   }
   assert.equal(expressionFor('grumpy', 'idle').mouth, 'frown');
-  assert.equal(expressionFor('cheeky', 'idle').mouth, 'smirk');
+  assert.equal(expressionFor('sarcastic', 'idle').mouth, 'smirk');
   assert.equal(visualReward(4096, true).rings, 4);
+});
+
+test('approved roster maps every evolution to its assigned pigment, personality and finish', () => {
+  assert.deepEqual(roster.map(entry => entry.value), Array.from({ length: 11 }, (_, i) => 2 ** (i + 1)));
+  assert.deepEqual(roster.map(entry => entry.color), ['#d6fa4a', '#72d9b6', '#aaa0f4', '#7540f5', '#d783cb', '#963b78', '#e6eb38', '#258d70', '#f0e9fc', '#221331', '#7424b7']);
+  assert.deepEqual(roster.map(entry => entry.personality), ['excitable', 'sarcastic', 'nervous', 'chaotic', 'bashful', 'boisterous', 'grumpy', 'scheming', 'dreamy', 'deadpan', 'theatrical']);
+  assert.deepEqual(roster.slice(8).map(entry => entry.finish), ['opal', 'smoked', 'cosmic']);
+  assert.equal(new Set(roster.map(entry => JSON.stringify(expressionFor(entry.personality)))).size, 11);
+  assert.equal(expressionFor('deadpan').mouth, 'flat');
+  assert.equal(expressionFor('dreamy').mouth, 'tiny-o');
+  assert.equal(expressionFor('theatrical').mouth, 'wide-laugh');
+});
+
+test('body emission and soft floor light grow monotonically with rendered radius, including intermediate merge growth',()=>{
+  const radii=roster.map(entry=>radiusFor(entry.value));
+  const lights=radii.map(blobLighting);
+  for(let i=1;i<lights.length;i++) {
+    for(const key of ['bodyEmission','gelGlow','floorOpacity','floorDiameter']) {
+      assert.ok(lights[i][key]>lights[i-1][key],`${key} at tier ${i}`);
+      const midway=blobLighting((radii[i-1]+radii[i])/2);
+      assert.ok(midway[key]>lights[i-1][key]&&midway[key]<lights[i][key]);
+    }
+  }
+  assert.ok(lights.at(-1).floorDiameter>3*lights[0].floorDiameter);
+  assert.ok(lights.at(-1).bodyEmission<1&&lights.at(-1).floorOpacity<1);
+});
+
+test('idle preparation prioritizes likely merge and chain skins without preparing the full roster or changing game state',()=>{
+  const game=new PoolGame({random:()=>0});
+  const before=JSON.stringify(game.balls);
+  const initial=likelyBlobSkins(game);
+  assert.deepEqual(initial.slice(0,2),[[4,'merge'],[4,'idle']]);
+  assert.ok(initial.some(([v,r])=>v===2&&r==='aim'));
+  assert.equal(JSON.stringify(game.balls),before);
+  game.balls.push(game.createBall(2,0,2),game.createBall(4,0,.8));
+  const chain=likelyBlobSkins(game);
+  assert.ok(chain.some(([v,r])=>v===8&&r==='merge'));
+  assert.ok(chain.length<=8);
+  assert.ok(game.shoot(0,-1,.4));
+  assert.deepEqual(likelyBlobSkins(game),[]);
+});
+
+test('recycled spectacle materials reset for another effect and keep simultaneous effects independent',()=>{
+  const plane=new THREE.PlaneGeometry(1,1),sphere=new THREE.SphereGeometry(1),spark=new THREE.OctahedronGeometry();
+  const first={id:1,value:4,radius:.4,x:-1,z:2},second={id:2,value:128,radius:.8,x:2,z:-1};
+  const reward1=visualReward(first.value),reward2=visualReward(second.value);
+  const aura=createMergeAura(plane,first,reward1),burst=createMergeBurst(first,reward1,sphere,spark);
+  updateMergeAura(aura,first,reward1,.3);updateMergeBurst(burst,first,reward1,.3);
+  const nextAura=createMergeAura(plane,second,reward2,aura.material);
+  const nextBurst=createMergeBurst(second,reward2,sphere,spark,burst.materials);
+  assert.equal(nextAura.material,aura.material);assert.equal(nextBurst.materials,burst.materials);
+  assert.deepEqual(nextAura.material.uniforms.center.value.toArray(),[2,-1]);
+  assert.equal(nextAura.material.uniforms.waveRadius.value,.8);assert.equal(nextAura.material.uniforms.energy.value,1);
+  assert.ok(nextBurst.materials.every(m=>m.opacity===1));
+  const simultaneous=createMergeAura(plane,first,reward1);
+  assert.notEqual(simultaneous.material,nextAura.material);
+  assert.deepEqual(nextAura.material.uniforms.center.value.toArray(),[2,-1]);
+  for(const mesh of [...burst.meshes,...nextBurst.meshes])mesh.dispose();
+  for(const material of burst.materials)material.dispose();aura.material.dispose();simultaneous.material.dispose();
+  plane.dispose();sphere.dispose();spark.dispose();
+});
+
+test('retired blob materials stay alive only until a replacement is rendered or one warm set remains',()=>{
+  let disposed=0;
+  const material=()=>({dispose(){disposed++;}});
+  const make=()=>({materials:[material(),material()],caustic:{material:material()}});
+  const view={retiredBalls:[make(),make(),make()]};
+  PoolView.prototype.releaseRetiredBalls.call(view,true);
+  assert.equal(disposed,6);assert.equal(view.retiredBalls.length,1);
+  PoolView.prototype.releaseRetiredBalls.call(view,false);
+  assert.equal(disposed,9);assert.equal(view.retiredBalls.length,0);
+});
+
+test('one asynchronous effect warmup compiles genuine variants outside the visible scene and reuses their materials',async()=>{
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
+  const plane=new THREE.PlaneGeometry(),ring=new THREE.RingGeometry(),sphere=new THREE.SphereGeometry(),spark=new THREE.OctahedronGeometry();
+  let calls=0;
+  const view={scene,camera,arena:{id:'classic'},arenaClip:[],plane,effectRingGeometry:ring,particleGeometry:sphere,sparkGeometry:spark,
+    effects:[],effectMaterials:{rings:[],auras:[],bursts:[]},effectWarmDrawQueue:[],takeRingMaterial:PoolView.prototype.takeRingMaterial,
+    renderer:{compileAsync(group,cam,target){calls++;assert.equal(target,scene);assert.equal(cam,camera);assert.equal(group.parent,null);assert.equal(group.children.length,4);return Promise.resolve();}}};
+  PoolView.prototype.warmMergePrograms.call(view);await Promise.resolve();
+  assert.equal(scene.children.length,0);assert.equal(view.effects.length,0);
+  assert.equal(view.effectWarmDrawQueue.length,4);assert.ok(view.effectWarmDrawQueue.every(mesh=>mesh.geometry.drawRange.count===0&&!mesh.frustumCulled&&mesh.position.y===-1000));
+  assert.equal(view.effectMaterials.rings.length,1);assert.equal(view.effectMaterials.auras.length,1);assert.equal(view.effectMaterials.bursts.length,1);
+  PoolView.prototype.warmMergePrograms.call(view);assert.equal(calls,1);
+  for(const mesh of view.effectWarmDrawQueue)PoolView.prototype.disposeWarmMesh.call(view,mesh);
+  for(const material of [...view.effectMaterials.rings,...view.effectMaterials.auras,...view.effectMaterials.bursts.flat()])material.dispose();
+  for(const geometry of [plane,ring,sphere,spark])geometry.dispose();
 });

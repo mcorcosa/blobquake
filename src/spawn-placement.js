@@ -1,3 +1,5 @@
+import { findArenaPoint } from './arenas.js';
+
 // A nearest legal center lies at the zone center, at a stationary point on
 // one constraint boundary, or where two boundaries meet. Enumerating those
 // candidates covers narrow openings and tangent-only fits without a grid.
@@ -5,6 +7,7 @@ const epsilon = 1e-9;
 const squared = (x, z) => x * x + z * z;
 
 export function findSpawnPoint(settings, radius, balls) {
+  if (settings.arena && settings.arena.id !== 'classic') return findArenaPoint(settings.arena, radius, {x:0,z:settings.spawnZ,r:settings.spawnZoneRadius}, balls, settings.spawnGap);
   const { spawnZ, spawnZoneRadius, halfWidth, halfLength, spawnGap } = settings;
   const xLimit = halfWidth - radius, zLimit = halfLength - radius;
   if (xLimit < 0 || zLimit < 0) return null;

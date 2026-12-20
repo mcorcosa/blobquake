@@ -25,9 +25,10 @@ class AimSimulation extends PoolGame {
 }
 
 export const aimDotSpacing = .29;
-export const aimLeadDistance = 2.9;
-export const aimContactReach = 3.3;
-export const aimOutgoingDistance = .9;
+export const aimLeadDistance = 4.35;
+export const aimContactReach = 4.95;
+export const aimOutgoingDistance = 1.35;
+export const aimDotLimit = 21;
 const maxPredictionSteps = 480;
 
 export function predictShot(game, aim) {
@@ -37,6 +38,7 @@ export function predictShot(game, aim) {
   sim.currentId = game.currentId;
   sim.nextId = game.nextId;
   sim.highest = game.highest;
+  sim.charge = game.charge;
   sim.shooterId = game.currentId;
   if (!sim.shoot(aim.dx, aim.dz, aim.power)) return [];
   const shooter = sim.balls.find(ball => ball.id === sim.shooterId);
@@ -56,12 +58,12 @@ export function predictShot(game, aim) {
     const contact = Math.hypot(shooter.vx - beforeX * scale, shooter.vz - beforeZ * scale) > 1e-6;
     const stopped = shooter.vx === 0 && shooter.vz === 0;
     points.push({ x: shooter.x, z: shooter.z, step, kind: contact ? 'contact' : stopped ? 'stop' : 'travel' });
-    if (stopped) break;
+    if (stopped || sim.implosion) break;
   }
   return points;
 }
 
-export function sampleAimPath(path, startGap, spacing = aimDotSpacing, limit = 14) {
+export function sampleAimPath(path, startGap, spacing = aimDotSpacing, limit = aimDotLimit) {
   if (path.length < 2) return [];
   const dots = [];
   let traveled = 0, next = startGap, outgoing = false, endDistance = aimLeadDistance;

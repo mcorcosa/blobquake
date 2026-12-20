@@ -1,14 +1,22 @@
-import { PoolGame, config } from './game.js';
+import { PoolGame, config, fullCharge, styleMultiplier } from './game.js';
 import { PoolView } from './presentation.js';
 import { MergeAudio } from './audio.js';
 import { roster, evolution, loadDiscoveries, saveDiscoveries } from './roster.js';
 import { drawBlobIcon } from './blobs.js';
+import { PlayerProgression } from './progression.js';
+import { ProgressionUI } from './progression-ui.js';
+import { getArena } from './arenas.js';
+import { nextPortraitSize, trackerWeight } from './hud-size.js';
 
 let storage;
 try { storage = window.localStorage; } catch {}
+let progressionUi;
+const progression = new PlayerProgression(storage, reward=>progressionUi?.reward(reward));
 const game = new PoolGame({
+  table:progression.selectedTable,
   discovered: loadDiscoveries(storage),
   onDiscover: discoveries => saveDiscoveries(storage, discoveries),
+  onProgress:event=>progression.record(event),
 });
 const score = document.querySelector('#score');
 const nextBall = document.querySelector('#next-ball');
@@ -20,11 +28,12 @@ const finalScore = document.querySelector('#final-score');
 const restart = document.querySelector('#restart');
 const soundToggle = document.querySelector('#sound-toggle');
 const host = document.querySelector('#canvas-host');
-const view = new PoolView(host);
+const view = new PoolView(host,getArena(progression.selectedTable));
 const audio = new MergeAudio();
 const trackerCells = roster.map(entry => {
   const cell = document.createElement('div');
   cell.className = 'tracker-cell';
+  cell.style.setProperty('--tier-weight',trackerWeight(entry.value));
   const canvas = document.createElement('canvas');
   canvas.setAttribute('role', 'img');
   cell.append(canvas);
@@ -36,29 +45,61 @@ let drag = null;
 let aim = null;
 let lastPhase;
 let lastSpawnWarning;
+let lastStyleMessage;
 let lastScore;
 let lastNext;
 let lastDiscoveryCount = -1;
 let mergeChain = 0;
+progressionUi = new ProgressionUI(progression,{
+  onOpen:()=>{clearDrag();audio.stop();},
+  hasActiveRun:()=>game.phase!=='gameover'&&(game.shotCount>0||game.score>0||game.balls.length>1),
+  onSwitch:arena=>{
+    clearDrag();audio.stop();view.clear();mergeChain=0;
+    progressionUi.beginShot();
+    game.setTable(arena.id);view.setTable(arena);syncHud();
+  },
+});
+progression.record({type:'discovery',count:game.discovered.size});
+
+function styleMessage() {
+  const { shot, charge } = game;
+  if (game.phase === 'gameover') return '';
+  if (shot?.discharged) return 'BOOM! ×2 this shot · ×1.4 next';
+  if (game.implosion) return 'Pulling blobs in…';
+  if (shot?.charge === fullCharge) return 'Charged! Blast on contact';
+  if (charge === fullCharge) return shot ? '×2 blast ready for the next shot!' : '×2 charged · Hit any blob!';
+  if (shot && charge > shot.charge) {
+    const reason = shot.banked ? (shot.merges > 1 ? 'Bank + chain' : 'Bank merge') : 'Chain merge';
+    return `${reason} · ×${styleMultiplier(charge).toFixed(1)} next shot`;
+  }
+  return '';
+}
 
 function syncHud() {
   if (game.score !== lastScore) {
     score.value = String(game.score);
+    // Keep long scores on one line without shrinking the wordmark or sticker.
+    score.style.setProperty('--digits', Math.max(5, score.value.length));
     lastScore = game.score;
   }
 
   if (game.nextValue !== lastNext) {
-    drawBlobIcon(nextBall, game.nextValue);
+    drawBlobIcon(nextBall, game.nextValue, { sticker: true });
     nextBall.setAttribute('aria-label', `Next creature: ${evolution(game.nextValue).name}`);
     lastNext = game.nextValue;
+    syncNextSize();
   }
 
   if (game.discovered.size !== lastDiscoveryCount) {
-    for (const { entry, cell, canvas } of trackerCells) {
+    tracker.style.setProperty('--progress', `${100 * game.discovered.size / roster.length}%`);
+    for (const item of trackerCells) {
+      const {entry,cell,canvas}=item;
       const revealed = game.discovered.has(entry.value);
+      if(item.revealed===revealed) continue;
+      item.revealed=revealed;
       cell.classList.toggle('discovered', revealed);
       canvas.setAttribute('aria-label', revealed ? entry.name : 'Undiscovered creature');
-      drawBlobIcon(canvas, entry.value, revealed);
+      drawBlobIcon(canvas, entry.value, { revealed });
     }
     lastDiscoveryCount = game.discovered.size;
   }
@@ -72,13 +113,23 @@ function syncHud() {
     }
   }
   const warning = game.spawnWarning && game.phase !== 'gameover';
-  if (game.phase !== lastPhase || warning !== lastSpawnWarning) {
+  const message = styleMessage();
+  if (game.phase !== lastPhase || warning !== lastSpawnWarning || message !== lastStyleMessage) {
     status.textContent = game.phase === 'gameover' ? 'Shooting circle blocked' : warning ? 'Keep the shooting circle clear!' :
-      game.phase === 'moving' ? 'Blobs rolling…' : 'Drag back, release · Keep circle clear';
+      message || (game.phase === 'moving' ? 'Blobs rolling…' : 'Drag back, release · Keep circle clear');
+    lastStyleMessage = message;
     status.classList.toggle('spawn-warning', warning);
     lastPhase = game.phase;
     lastSpawnWarning = warning;
   }
+}
+
+function syncNextSize() {
+  if(!view.viewWidth||!view.viewHeight) return;
+  const size=nextPortraitSize(view.camera,view.viewWidth,view.viewHeight,game.nextValue,game.settings);
+  nextBall.style.setProperty('--next-width',`${size.canvasWidth}px`);
+  nextBall.style.setProperty('--next-height',`${size.canvasHeight}px`);
+  nextBall.style.setProperty('--next-padding-bottom',`${size.bottomPadding}px`);
 }
 
 function updateDrag(event) {
@@ -96,11 +147,16 @@ function updateDrag(event) {
 }
 
 function clearDrag() {
+  const pointerId = drag?.id;
   drag = null;
   aim = null;
+  if (pointerId !== undefined && view.canvas.hasPointerCapture(pointerId)) view.canvas.releasePointerCapture(pointerId);
   powerFill.style.width = '0%';
   view.canvas.classList.remove('dragging');
 }
+
+view.onResize = ()=>{clearDrag();syncNextSize();};
+window.addEventListener('resize', clearDrag);
 
 view.canvas.addEventListener('pointerdown', event => {
   if (drag || game.phase !== 'ready' || event.button !== 0) return;
@@ -121,7 +177,10 @@ view.canvas.addEventListener('pointerup', event => {
   if (drag?.id !== event.pointerId) return;
   audio.unlock();
   updateDrag(event);
-  if (aim && game.shoot(aim.dx, aim.dz, aim.power)) mergeChain = 0;
+  if (aim && game.shoot(aim.dx, aim.dz, aim.power)) {
+    mergeChain = 0;
+    progressionUi.beginShot();
+  }
   clearDrag();
   syncHud();
 });
@@ -157,6 +216,7 @@ restart.addEventListener('click', () => {
   audio.stop();
   view.clear();
   mergeChain = 0;
+  progressionUi.beginShot();
   game.reset();
   syncHud();
 });
@@ -167,11 +227,18 @@ let accumulatedTime = 0;
 function animate(now) {
   const elapsed = Math.min((now - previousTime) / 1000, 0.1);
   previousTime = now;
+  if(progressionUi.dialog.open) {
+    accumulatedTime=0;
+    requestAnimationFrame(animate);
+    return;
+  }
   accumulatedTime += elapsed;
 
   while (accumulatedTime >= config.fixedStep) {
     const moving = game.phase === 'moving';
+    const pulling = !!game.implosion;
     game.step(config.fixedStep);
+    if (pulling && game.shot?.discharged) audio.playBlast();
     if (moving) view.trackMotion(game.balls);
     accumulatedTime -= config.fixedStep;
   }

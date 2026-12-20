@@ -68,7 +68,7 @@ test('newly enlarged collision chains merge immediately and score each intermedi
   assert.equal(game.nextValue, 4, 'new preview can use newly available lower tiers');
 });
 
-test('generation only selects unlocked tiers smaller than the largest, except startup 2', () => {
+test('generation only selects unlocked weighted tiers smaller than the largest, except startup 2', () => {
   assert.equal(generateValue(2, () => 0.9999), 2);
   assert.equal(generateValue(4, () => 0.9999), 2);
   assert.deepEqual([0, 0.4, 0.8].map(n => generateValue(16, () => n)), [2, 4, 8]);
@@ -76,6 +76,50 @@ test('generation only selects unlocked tiers smaller than the largest, except st
   for (let value = 2; value < 4096; value *= 2) {
     assert.ok(radiusFor(value * 2) > radiusFor(value));
   }
+});
+
+test('weighted generation has exact normalized boundaries and probabilities at every unlock', () => {
+  const weights = [24, 20, 16, 13, 10, 8, 6, 3];
+  let calls = 0;
+  assert.equal(generateValue(2, () => { calls++; return 0; }), 2);
+  assert.equal(calls, 0);
+  for (let highest = 4; highest <= maxEvolution; highest *= 2) {
+    const eligible = weights.slice(0, Math.log2(highest) - 1);
+    const total = eligible.reduce((sum, weight) => sum + weight, 0);
+    const counts = eligible.map(() => 0);
+    const previousCalls = calls;
+    for (let ticket = 0; ticket < total; ticket++) {
+      const value = generateValue(highest, () => { calls++; return (ticket + .5) / total; });
+      counts[Math.log2(value) - 1]++;
+      assert.ok(value < highest && value <= 256);
+    }
+    assert.deepEqual(counts, eligible);
+    assert.equal(calls - previousCalls, total, 'one random draw per generated preview');
+    let cumulative = 0;
+    for (let tier = 0; tier < eligible.length; tier++) {
+      cumulative += eligible[tier];
+      const boundary = cumulative / total;
+      assert.equal(generateValue(highest, () => boundary - 1e-10), 2 ** (tier + 1));
+      if (tier + 1 < eligible.length) assert.equal(generateValue(highest, () => boundary), 2 ** (tier + 2));
+    }
+  }
+});
+
+test('the three final tiers are formed by merges and never appear in the generated preview', () => {
+  const game = new PoolGame({ random: () => .9999 });
+  for (const predecessor of [256, 512, 1024]) {
+    seedMerge(game, predecessor);
+    game.step();
+    assert.ok(game.balls.some(ball => ball.value === predecessor * 2));
+    assert.ok(game.discovered.has(predecessor * 2));
+    settle(game);
+    assert.equal(game.nextValue, 256);
+  }
+  seedMerge(game, 2048);
+  game.step();
+  assert.ok(game.mergeEvents.at(-1).ultimate);
+  settle(game);
+  assert.equal(game.nextValue, 256);
 });
 
 test('side and end cushions rebound with reduced speed and keep balls enclosed', () => {
@@ -234,7 +278,7 @@ test('all eleven discoveries persist independently of run progression', () => {
   const reloaded = new PoolGame({ discovered: loadDiscoveries(storage) });
   assert.equal(reloaded.discovered.size, 11);
   assert.equal(reloaded.highest, 2);
-  assert.equal(generateValue(maxEvolution, () => .999), 1024);
+  assert.equal(generateValue(maxEvolution, () => .999), 256);
 });
 
 test('two final evolutions vanish, score 4096 and send an arena-wide wave before endless play continues', () => {
@@ -260,7 +304,8 @@ test('two final evolutions vanish, score 4096 and send an arena-wide wave before
   assert.equal(far.reaction, 'terror');
   settle(game);
   assert.equal(game.phase, 'ready');
-  assert.ok(game.currentBall.value <= 1024);
+  assert.ok(game.currentBall.value <= 256);
+  assert.ok(game.nextValue <= 256);
 });
 
 test('real collision and shockwave create transient surprise and terror reactions', () => {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PoolGame } from '../src/game.js';
-import { predictShot, sampleAimPath, aimLeadDistance, aimOutgoingDistance } from '../src/aim-prediction.js';
+import { predictShot, sampleAimPath, aimLeadDistance, aimContactReach, aimOutgoingDistance, aimDotLimit } from '../src/aim-prediction.js';
 
 function scenario(targets = []) {
   const game = new PoolGame({ random: () => { throw Error('prediction consumed gameplay RNG'); },
@@ -52,7 +52,7 @@ test('weak aim stops before a cushion; full power reaches the far end and return
   const dots = sampleAimPath(strong, .54);
   assert.ok(dots.every(p => p.kind !== 'contact' && !p.outgoing), 'far bank is beyond the visible short guide');
   assert.ok(dots.every(p => Math.hypot(p.x - strong[0].x, p.z - strong[0].z) <= aimLeadDistance));
-  assert.equal(dots.length, 9);
+  assert.equal(dots.length, 14);
   assert.ok(dots.length > sampleAimPath(weak, .54).length);
 });
 
@@ -64,7 +64,22 @@ test('near bank includes one short outgoing hint and hides subsequent banks', ()
   assert.equal(contacts.length, 1);
   assert.ok(dots.some(p => p.outgoing));
   assert.ok(dots.filter(p => p.outgoing).every(p => Math.hypot(p.x - contacts[0].x, p.z - contacts[0].z) <= aimOutgoingDistance + 1e-8));
-  assert.ok(dots.length <= 14);
+  assert.ok(dots.length <= aimDotLimit);
+});
+
+test('longer first bank reaches the nearby contact and displays its full outgoing hint', () => {
+  const path = compareShot([], { dx: .65, dz: -Math.sqrt(1 - .65 ** 2), power: 1 });
+  const dots = sampleAimPath(path, .54);
+  const contacts = dots.filter(p => p.kind === 'contact');
+  assert.equal(contacts.length, 1);
+  const reach = Math.hypot(contacts[0].x - path[0].x, contacts[0].z - path[0].z);
+  assert.ok(reach > aimLeadDistance && reach <= aimContactReach);
+  const outgoing = dots.filter(p => p.outgoing);
+  assert.equal(outgoing.length, 5);
+  const outgoingReach = Math.hypot(outgoing.at(-1).x - contacts[0].x, outgoing.at(-1).z - contacts[0].z);
+  assert.ok(outgoingReach > 1.2 && outgoingReach <= aimOutgoingDistance);
+  assert.equal(dots.length, 20);
+  assert.ok(dots.length <= aimDotLimit);
 });
 
 test('only the first trajectory change is sampled, including a nearby corner, blob and merge', () => {

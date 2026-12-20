@@ -3,11 +3,8 @@ import { evolution } from './roster.js';
 import { gelPhysicalMaterial, gelVertexShader, newGelUniforms } from './gel-deform.js';
 
 const sculptedBodies = new Map();
-const bakedBubbles = new Map();
 const gelSamples = new Map();
-const bubbleMaterials = new Map();
 const sculptScratch = new THREE.Vector3();
-const bubbleGeometry = new THREE.SphereGeometry(1, 12, 9);
 const lookUp = new THREE.Vector3(0, 1, 0);
 const down = new THREE.Vector3();
 const inverse = new THREE.Quaternion();
@@ -26,9 +23,11 @@ export function sculptBlobPoint(value, x, y, z, result, expression = null) {
   const faceY = .60 * y - .80 * z;
   const faceZ = .80 * y + .60 * z;
   const frontMask = THREE.MathUtils.smoothstep(faceZ, .38, .68);
-  const mouthHeight = ['smirk', 'frown', 'worry', 'grit'].includes(expression?.mouth) ? .16 : .25;
-  const mouthCenter = expression?.mouth === 'scream' ? -.34 : -.30;
-  const mouthDistance = Math.hypot(x / .52, (faceY - mouthCenter) / mouthHeight);
+  const narrowMouth = ['smirk', 'frown', 'worry', 'grit', 'smile', 'flat', 'tiny-o'].includes(expression?.mouth);
+  const mouthHeight = expression?.mouth === 'flat' ? .085 : narrowMouth ? .16 : .25;
+  const mouthCenter = expression?.mouth === 'scream' || expression?.mouth === 'tiny-o' ? -.34 : -.30;
+  const mouthWidth = expression?.mouth === 'tiny-o' ? .17 : .52;
+  const mouthDistance = Math.hypot(x / mouthWidth, (faceY - mouthCenter) / mouthHeight);
   const mouthSocket = -.095 * Math.exp(-(mouthDistance ** 2) * 1.7);
   const lips = .046 * Math.exp(-(((mouthDistance - 1) / .25) ** 2));
   const openness = expression?.eyes[x < 0 ? 0 : 1] ?? .9;
@@ -36,8 +35,7 @@ export function sculptBlobPoint(value, x, y, z, result, expression = null) {
   const socket = -.040 * Math.exp(-(eyeDistance ** 2) * .7);
   const eyeDome = openness > .25 ? .084 * Math.max(0, 1 - eyeDistance ** 2) ** 1.25 : 0;
   const eyelid = .043 * Math.exp(-(((eyeDistance - 1.06) / .27) ** 2));
-  const cheeks = .035 * Math.exp(-(((Math.abs(x) - .64) / .19) ** 2 + ((faceY + .13) / .22) ** 2));
-  const relief = 1 + frontMask * (mouthSocket + lips + socket + eyeDome + eyelid + cheeks);
+  const relief = 1 + frontMask * (mouthSocket + lips + socket + eyeDome + eyelid);
   return result.set(x * spread * width, height, z * spread / width).multiplyScalar(relief);
 }
 
@@ -60,35 +58,35 @@ function bodyGeometry(value, reaction = 'idle') {
 
 export function expressionFor(personality, reaction = 'idle') {
   const base = {
-    cheerful: { eyes: [1, .17], brows: [-.2, .22], mouth: 'laugh', pupil: .08, teeth: 2 },
-    cheeky: { eyes: [.57, .70], brows: [.08, -.34], mouth: 'smirk', pupil: .24, teeth: 1 },
-    grumpy: { eyes: [.83, .78], brows: [.43, -.43], mouth: 'frown', pupil: 0, teeth: 2 },
-    chaotic: { eyes: [1.12, .15], brows: [.40, -.42], mouth: 'laugh', pupil: .14, teeth: 2 },
-    shy: { eyes: [.90, .75], brows: [-.28, .18], mouth: 'worry', pupil: -.18, teeth: 1 },
-    proud: { eyes: [.72, .52], brows: [.28, -.16], mouth: 'smirk', pupil: .1, teeth: 2 },
-    dreamy: { eyes: [.48, .48], brows: [-.14, .14], mouth: 'laugh', pupil: -.05, teeth: 1 },
-    fiery: { eyes: [.72, .98], brows: [.52, -.52], mouth: 'grit', pupil: .03, teeth: 2 },
-    curious: { eyes: [1.15, .78], brows: [-.1, -.28], mouth: 'gasp', pupil: .22, teeth: 1 },
-    gentle: { eyes: [.82, .88], brows: [-.12, .12], mouth: 'laugh', pupil: 0, teeth: 1 },
-    wild: { eyes: [1.17, .62], brows: [.46, -.09], mouth: 'laugh', pupil: -.15, teeth: 2 },
+    excitable: { eyes: [1, .13], brows: [-.14, -.28], arch: [9, 7], mouth: 'laugh', pupil: .18, teeth: 2 },
+    sarcastic: { eyes: [.58, .77], brows: [.02, -.38], arch: [0, 18], mouth: 'smirk', pupil: .23, teeth: 1, lid: true },
+    nervous: { eyes: [.96, 1.06], brows: [-.42, .35], arch: [9, 9], mouth: 'grit', pupil: .12, teeth: 2 },
+    chaotic: { eyes: [1.12, .15], brows: [.42, -.42], arch: [0, 0], mouth: 'laugh', pupil: .18, teeth: 2 },
+    bashful: { eyes: [.98, .93], brows: [-.22, .13], arch: [12, 12], mouth: 'smile', pupil: .37, lookY: .26, teeth: 1, lashes: true },
+    boisterous: { eyes: [.13, .14], brows: [-.15, .10], arch: [13, 13], mouth: 'wide-laugh', pupil: 0, teeth: 2 },
+    grumpy: { eyes: [.86, .86], brows: [.48, -.48], arch: [0, 0], mouth: 'frown', pupil: 0, teeth: 2 },
+    scheming: { eyes: [.70, .83], brows: [.02, -.48], arch: [0, 21], mouth: 'smirk', pupil: -.22, teeth: 1, lid: true },
+    dreamy: { eyes: [1.10, 1.02], brows: [-.20, .12], arch: [13, 13], mouth: 'tiny-o', pupil: .08, lookY: -.52, teeth: 0 },
+    deadpan: { eyes: [.66, .64], brows: [-.04, -.04], arch: [0, 0], mouth: 'flat', pupil: 0, teeth: 1, lid: true },
+    theatrical: { eyes: [1.16, 1.13], brows: [.18, -.35], arch: [18, 19], mouth: 'wide-laugh', pupil: 0, pupilSides: [.22, -.22], teeth: 2 },
   }[personality];
-  const angry = personality === 'grumpy' || personality === 'fiery';
-  const sarcastic = personality === 'cheeky' || personality === 'proud';
+  const angry = personality === 'grumpy';
+  const sarcastic = ['sarcastic', 'scheming', 'deadpan'].includes(personality);
   const accent = base.brows[0] * .18;
   switch (reaction) {
     case 'aim':
-      return { ...base, eyes: [.9 + accent, .92 - accent], brows: [-.28 + accent, .27],
-        mouth: angry ? 'grit' : 'worry', pupil: base.pupil * .4 - .18 };
+      return { ...base, eyes: [.9 + accent, .92 - accent], brows: [-.28 + accent, .27], lid: sarcastic, lookY: 0,
+        pupilSides: null, mouth: angry ? 'grit' : 'worry', pupil: base.pupil * .4 - .18 };
     case 'roll':
-      return { ...base, eyes: sarcastic ? [.70, 1.1] : [1.12 + accent, 1.03 - accent],
-        brows: [-.18 + accent, .24], mouth: angry ? 'scream' : 'laugh', pupil: .12 + base.pupil * .25 };
+      return { ...base, eyes: sarcastic ? [.70, 1.1] : [1.12 + accent, 1.03 - accent], lid: false, lookY: 0,
+        pupilSides: null, brows: [-.18 + accent, .24], mouth: angry ? 'scream' : 'laugh', pupil: .12 + base.pupil * .25 };
     case 'surprise':
-      return { ...base, eyes: [1.12 + accent, 1.12 - accent], brows: [-.08 + accent, .08], mouth: 'gasp', pupil: 0 };
+      return { ...base, eyes: [1.12 + accent, 1.12 - accent], brows: [-.08 + accent, .08], lid: false, lookY: 0, pupilSides: null, mouth: 'gasp', pupil: 0 };
     case 'merge':
-      return { ...base, eyes: [1.02 + accent, personality === 'gentle' ? .86 : .15], brows: [.28 + accent, -.36],
-        mouth: sarcastic ? 'smirk' : 'laugh', pupil: .14 + base.pupil * .25 };
+      return { ...base, eyes: [1.02 + accent, personality === 'dreamy' ? .86 : .15], brows: [.28 + accent, -.36], lid: false, lookY: 0,
+        pupilSides: null, mouth: sarcastic ? 'smirk' : 'laugh', pupil: .14 + base.pupil * .25 };
     case 'terror':
-      return { ...base, eyes: [1.17 + accent, 1.17 - accent], brows: [-.34 + accent, .34], mouth: 'scream', pupil: -.05 };
+      return { ...base, eyes: [1.17 + accent, 1.17 - accent], brows: [-.34 + accent, .34], lid: false, lookY: 0, pupilSides: null, mouth: 'scream', pupil: -.05 };
     default:
       return base;
   }
@@ -115,7 +113,7 @@ function colorMix(a, b, amount) {
   return '#' + new THREE.Color(a).lerp(new THREE.Color(b), amount).getHexString();
 }
 
-function eye(ctx, x, y, openness, pupil, tiny, skin) {
+function eye(ctx, x, y, openness, pupil, tiny, skin, { lid: halfLid, lookY = 0, lashes } = {}) {
   if (openness < .25) {
     ctx.strokeStyle = '#17203b';
     ctx.lineWidth = 12;
@@ -140,21 +138,38 @@ function eye(ctx, x, y, openness, pupil, tiny, skin) {
   light.addColorStop(0, '#fff9e9');
   light.addColorStop(.68, '#f3e5c4');
   light.addColorStop(1, colorMix('#bfa98a', skin, .20));
-  ellipse(ctx, x, y, 44, height, light);
+  ctx.beginPath();
+  if (halfLid) {
+    ctx.moveTo(x - 44, y - height * .37);
+    ctx.lineTo(x + 44, y - height * .37);
+    ctx.bezierCurveTo(x + 42, y + height * 1.15, x - 42, y + height * 1.15, x - 44, y - height * .37);
+    ctx.closePath();
+  } else ctx.ellipse(x, y, 44, height, 0, 0, Math.PI * 2);
+  ctx.fillStyle = light;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
   const pupilX = x + pupil * 43;
-  const pupilY = y + (tiny ? 2 : 5);
+  const pupilY = y + lookY * height + (halfLid ? -5 : tiny ? 2 : 5);
   const pupilRadius = tiny ? 12 : 19;
   ellipse(ctx, pupilX, pupilY, pupilRadius, Math.min(height - 2, pupilRadius + 1), '#0a1427');
   ellipse(ctx, pupilX - 6, pupilY - 6, 4, 4, '#fff9e6');
+  ctx.restore();
+  if (halfLid) line(ctx, colorMix(skin, '#11172b', .87), 8, x - 43, y - height * .37, x + 43, y - height * .37);
+  if (lashes && !halfLid) {
+    line(ctx, '#44213e', 5, x + 34, y - height * .62, x + 47, y - height * .82);
+    line(ctx, '#44213e', 4, x + 40, y - height * .30, x + 50, y - height * .37);
+  }
 }
 
 function mouthPath(ctx, shape) {
   ctx.beginPath();
-  if (shape === 'laugh') {
-    ctx.moveTo(48, 137);
-    ctx.quadraticCurveTo(124, 166, 208, 132);
-    ctx.bezierCurveTo(204, 207, 183, 238, 128, 239);
-    ctx.bezierCurveTo(75, 235, 49, 201, 48, 137);
+  if (shape === 'laugh' || shape === 'wide-laugh') {
+    const side = shape === 'wide-laugh' ? 35 : 48;
+    ctx.moveTo(side, 137);
+    ctx.quadraticCurveTo(124, 164, 256 - side, 132);
+    ctx.bezierCurveTo(253 - side, 207, 183, 238, 128, 239);
+    ctx.bezierCurveTo(75, 235, side + 1, 201, side, 137);
   } else if (shape === 'smirk') {
     ctx.moveTo(57, 178);
     ctx.quadraticCurveTo(150, 185, 202, 136);
@@ -169,6 +184,18 @@ function mouthPath(ctx, shape) {
     ctx.quadraticCurveTo(128, 159, 180, 181);
     ctx.quadraticCurveTo(188, 208, 128, 203);
     ctx.quadraticCurveTo(68, 208, 76, 182);
+  } else if (shape === 'smile') {
+    ctx.moveTo(58, 181);
+    ctx.quadraticCurveTo(135, 205, 199, 170);
+    ctx.quadraticCurveTo(165, 217, 101, 209);
+    ctx.quadraticCurveTo(72, 203, 58, 181);
+  } else if (shape === 'flat') {
+    ctx.moveTo(58, 189);
+    ctx.lineTo(198, 180);
+    ctx.lineTo(197, 194);
+    ctx.quadraticCurveTo(127, 198, 58, 195);
+  } else if (shape === 'tiny-o') {
+    ctx.ellipse(128, 192, 13, 19, 0, 0, Math.PI * 2);
   } else {
     const height = shape === 'scream' ? 45 : 35;
     ctx.ellipse(128, shape === 'scream' ? 193 : 184, shape === 'scream' ? 53 : 39, height, 0, 0, Math.PI * 2);
@@ -197,13 +224,14 @@ function drawMouth(ctx, spec, skin) {
   tongue.addColorStop(0, '#ff7381');
   tongue.addColorStop(1, '#b91f50');
   ellipse(ctx, 128, 236, 65, 36, tongue);
-  const teethY = spec.mouth === 'frown' ? 176 : spec.mouth === 'worry' || spec.mouth === 'grit' ? 168 : 140;
-  const teethX = spec.teeth === 1 ? [134] : [92, 136];
-  if (spec.mouth !== 'gasp') {
+  const smallTooth = ['smile', 'flat', 'smirk'].includes(spec.mouth);
+  const teethY = smallTooth ? (spec.mouth === 'flat' ? 175 : 179) : spec.mouth === 'frown' ? 176 : spec.mouth === 'worry' || spec.mouth === 'grit' ? 168 : 140;
+  const teethX = spec.teeth === 1 ? [smallTooth ? 153 : 134] : [92, 136];
+  if (spec.teeth > 0 && !['gasp', 'tiny-o'].includes(spec.mouth)) {
     ctx.fillStyle = '#fff4db';
     for (const x of teethX) {
       ctx.beginPath();
-      ctx.roundRect(x, teethY, 31, spec.mouth === 'grit' ? 30 : 35, 7);
+      ctx.roundRect(x, teethY, smallTooth ? 23 : 31, smallTooth ? 23 : spec.mouth === 'grit' ? 30 : 35, 6);
       ctx.fill();
     }
   }
@@ -217,22 +245,25 @@ export function drawFace(value, reaction = 'idle') {
   const spec = expressionFor(blob.personality, reaction);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+  // Every face is read back into its rolling-body skin. Keep this small source
+  // canvas CPU-backed so reading pixels never waits for the ongoing WebGL pass.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const tiny = reaction === 'terror' || reaction === 'surprise';
-  eye(ctx, 67, 83, spec.eyes[0], spec.pupil, tiny, blob.color);
-  eye(ctx, 189, 83, spec.eyes[1], spec.pupil, tiny, blob.color);
+  eye(ctx, 67, 83, spec.eyes[0], spec.pupilSides?.[0] ?? spec.pupil, tiny, blob.color, spec);
+  eye(ctx, 189, 83, spec.eyes[1], spec.pupilSides?.[1] ?? spec.pupil, tiny, blob.color, spec);
   for (const [i, x] of [67, 189].entries()) {
     const slope = spec.brows[i] * 43;
-    line(ctx, colorMix(blob.color, '#0a1427', .83), 16, x - 34, 26 - slope, x + 34, 26 + slope);
-    line(ctx, colorMix(blob.color, '#0a1427', .96), 9, x - 32, 24 - slope, x + 32, 24 + slope);
+    for (const [width, tint, offset] of [[17, colorMix(blob.color, '#0a1427', .78), 0], [9, '#161225', -2]]) {
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x - 34, 26 - slope + offset);
+      ctx.quadraticCurveTo(x, 26 - (spec.arch?.[i] ?? 0) + offset, x + 34, 26 + slope + offset);
+      ctx.stroke();
+    }
   }
   drawMouth(ctx, spec, blob.color);
-  for (const x of [19, 237]) {
-    const cheek = ctx.createRadialGradient(x, 137, 1, x, 137, 19);
-    cheek.addColorStop(0, colorMix(blob.color, '#fff0d4', .40) + 'b0');
-    cheek.addColorStop(1, blob.color + '00');
-    ellipse(ctx, x, 137, 19, 15, cheek);
-  }
   faceCanvases.set(key, canvas);
   return canvas;
 }
@@ -264,81 +295,106 @@ function skinTextures(value, reaction) {
     const base = '#' + new THREE.Color(blob.color).multiplyScalar(.88).getHexString();
     const rgb = [1, 3, 5].map(i => parseInt(base.slice(i, i + 2), 16));
     const pixels = drawFace(value, reaction).getContext('2d').getImageData(0, 0, 256, 256).data;
-    const colorCanvas = document.createElement('canvas');
-    const materialCanvas = document.createElement('canvas');
-    colorCanvas.width = materialCanvas.width = skinWidth;
-    colorCanvas.height = materialCanvas.height = skinHeight;
-    const colorContext = colorCanvas.getContext('2d');
-    const materialContext = materialCanvas.getContext('2d');
-    const colors = colorContext.createImageData(skinWidth, skinHeight);
-    const materials = materialContext.createImageData(skinWidth, skinHeight);
-    for (let i = 0; i < faceProjection.length; i++) {
-      const source = faceProjection[i], dest = i * 4;
-      const amount = source < 0 ? 0 : pixels[source + 3] / 255;
-      for (let channel = 0; channel < 3; channel++) {
-        colors.data[dest + channel] = amount ? rgb[channel] * (1 - amount) + pixels[source + channel] * amount : rgb[channel];
+    const colors = new Uint8ClampedArray(skinWidth * skinHeight * 4);
+    const materials = new Uint8ClampedArray(colors.length);
+    // Data textures accept the exact packed bytes directly, with no intermediate
+    // canvases, uploads or readbacks. Reverse rows to retain CanvasTexture UVs.
+    for (let row=0; row<skinHeight; row++) {
+      for (let column=0; column<skinWidth; column++) {
+        const source = faceProjection[row*skinWidth+column];
+        const dest = ((skinHeight-1-row)*skinWidth+column)*4;
+        const amount = source < 0 ? 0 : pixels[source + 3] / 255;
+        for (let channel = 0; channel < 3; channel++) {
+          colors[dest + channel] = amount ? rgb[channel] * (1 - amount) + pixels[source + channel] * amount : rgb[channel];
+        }
+        colors[dest + 3] = 255;
+        materials[dest] = 255 - 227 * amount;
+        materials[dest + 1] = 13 + 125 * amount;
+        materials[dest + 2] = materials[dest + 3] = 255;
       }
-      colors.data[dest + 3] = 255;
-      materials.data[dest] = 255 - 227 * amount;
-      materials.data[dest + 1] = 13 + 125 * amount;
-      materials.data[dest + 2] = materials.data[dest + 3] = 255;
     }
-    colorContext.putImageData(colors, 0, 0);
-    materialContext.putImageData(materials, 0, 0);
-    const map = new THREE.CanvasTexture(colorCanvas);
+    const texture = bytes => {
+      const result=new THREE.DataTexture(new Uint8Array(bytes.buffer),skinWidth,skinHeight,THREE.RGBAFormat);
+      result.magFilter=THREE.LinearFilter;
+      result.minFilter=THREE.LinearMipmapLinearFilter;
+      result.generateMipmaps=true;
+      result.needsUpdate=true;
+      return result;
+    };
+    const map = texture(colors);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
-    const surfaceMap = new THREE.CanvasTexture(materialCanvas);
+    const surfaceMap = texture(materials);
     skinMaps.set(key, { map, surfaceMap });
   }
   return skinMaps.get(key);
 }
 
-function bodyMaterial(value) {
+function bodyMaterial(value, reaction = 'idle') {
   if (!bodyMaterials.has(value)) {
-    const { color } = evolution(value);
-    const { map, surfaceMap } = skinTextures(value, 'idle');
+    const { color, finish } = evolution(value);
+    const { map, surfaceMap } = skinTextures(value, reaction);
     bodyMaterials.set(value, new THREE.MeshPhysicalMaterial({
       color: '#ffffff', map, roughness: 1, roughnessMap: surfaceMap,
       transmissionMap: surfaceMap, metalness: 0, clearcoat: 1, clearcoatMap: surfaceMap,
       clearcoatRoughness: .75, clearcoatRoughnessMap: surfaceMap,
-      transmission: .82, thickness: .84, ior: 1.41,
-      attenuationColor: color, attenuationDistance: .60,
-      emissive: '#ffffff', emissiveMap: map, emissiveIntensity: .24, envMapIntensity: 1.12,
+      transmission: finish === 'smoked' ? .68 : .82, thickness: finish === 'smoked' ? 1.0 : .84, ior: 1.41,
+      attenuationColor: color, attenuationDistance: finish === 'smoked' ? .34 : .60,
+      emissive: finish==='opal'?'#c9b9ee':finish==='smoked'?'#c9b4e8':'#ffffff', emissiveMap: map, emissiveIntensity: .33, envMapIntensity: 1.12,
       specularIntensity: .80,
     }));
   }
   return bodyMaterials.get(value);
 }
 
-function sheenMaterial(value) {
+// Driven by the current rendered radius, so the light grows with the gel
+// during the merge animation as well as across the eleven physical tiers.
+export function blobLighting(radius) {
+  const size=THREE.MathUtils.clamp((radius-.36)/.78,0,1);
+  return {
+    bodyEmission:.33+.38*size,
+    gelGlow:.16+.54*size,
+    floorOpacity:.30+.55*size,
+    floorDiameter:radius*(3.25+1.05*size),
+  };
+}
+
+function sheenMaterial(value, reaction = 'idle') {
   if (!sheenMaterials.has(value)) {
-    const coreTint = new THREE.Color(evolution(value).color);
-    coreTint.multiplyScalar(1.10 / Math.max(coreTint.r, coreTint.g, coreTint.b));
+    const { color, light, finish } = evolution(value);
+    const coreTint = new THREE.Color(color);
+    if (finish !== 'smoked') coreTint.multiplyScalar(Math.min(1.65, 1.10 / Math.max(coreTint.r, coreTint.g, coreTint.b)));
     sheenMaterials.set(value, new THREE.ShaderMaterial({
       uniforms: {
-        tint: { value: new THREE.Color(evolution(value).light) },
+        tint: { value: new THREE.Color(light) },
         coreTint: { value: coreTint },
-        skinSurface: { value: skinTextures(value, 'idle').surfaceMap },
+        skinSurface: { value: skinTextures(value, reaction).surfaceMap },
+        finishKind: { value: { opal: 1, smoked: 2, cosmic: 3 }[finish] ?? 0 },
+        gelGlow: { value: .16 },
       },
       vertexShader: gelVertexShader + `
         varying vec3 surfaceNormal;
         varying vec3 eyeDirection;
         varying vec2 skinUV;
+        varying vec3 localGel;
         void main() {
           vec4 positionView = modelViewMatrix * vec4(deformGelPoint(position), 1.0);
           surfaceNormal = normalize(normalMatrix * deformGelNormal(position, normal));
           eyeDirection = -positionView.xyz;
           skinUV = uv;
+          localGel = position;
           gl_Position = projectionMatrix * positionView;
         }`,
       fragmentShader: `
         uniform vec3 tint;
         uniform vec3 coreTint;
         uniform sampler2D skinSurface;
+        uniform float finishKind;
+        uniform float gelGlow;
         varying vec3 surfaceNormal;
         varying vec3 eyeDirection;
         varying vec2 skinUV;
+        varying vec3 localGel;
         float square(float x) { return x * x; }
         void main() {
           vec3 n = normalize(surfaceNormal);
@@ -355,23 +411,56 @@ function sheenMaterial(value) {
           jewel = mix(jewel, brilliant, clamp(rim * .75 + lower * .54, 0.0, 1.0));
           vec3 hotEdge = mix(coreTint * 1.52, tint, .23 + .20 * lower);
           jewel = mix(jewel, hotEdge, edge * (.76 + lower * .21));
+          if (finishKind == 1.0) {
+            // Pearly lavender, cool mint and warm iridescence at the edge.
+            vec3 pearl = mix(vec3(.83, .67, 1.0), vec3(.76, 1.0, .94), smoothstep(-.7, .8, n.x + n.y * .45));
+            pearl = mix(pearl, vec3(1.0, .91, .61), edge * lower * .60);
+            jewel = mix(jewel, pearl, .58);
+          } else if (finishKind == 2.0) {
+            // Keep the smoked center dark and the amethyst rim legible.
+            jewel = mix(coreTint * (.65 + upper * .55), tint, clamp(rim * .28 + edge * .30 + lower * .10, 0.0, .68));
+          } else if (finishKind == 3.0) {
+            // Body-local flowing energy rolls with the translucent shell.
+            vec3 globe = normalize(localGel);
+            // A single wavy loop twists around the face and continues around the back.
+            // Its thickness and glow fluctuate along the loop, with a short stray filament.
+            float u = globe.x;
+            float v = dot(globe.yz, vec2(.60, -.80));
+            float w = dot(globe.yz, vec2(.80, .60));
+            float flow = -.82 + 1.08 * u * u + .21 * u + .12 * sin(u * 4.8 + w * 2.7) + .20 * (1.0 - w);
+            float curve = v - flow;
+            float width = .075 + .12 * smoothstep(-.75, .7, sin(u * 6.0 - w * 4.0));
+            float ribbon = exp(-square(curve / width));
+            float mist = exp(-square(curve / (width * 2.4)));
+            float filament = exp(-square((curve - .15 - .07 * sin(u * 8.0)) / .036)) * smoothstep(.1, .6, sin(u * 5.0 + w * 2.0));
+            float curl = exp(-square((v - .58 - .25 * sin(u * 5.0 - w * 2.0)) / .085)) * smoothstep(.05, .6, -u) * smoothstep(.0, .6, w);
+            float energy = clamp(mist * .29 + ribbon * .77 + filament * .24 + curl * .65, 0.0, 1.0);
+            jewel = mix(jewel, vec3(.66, 1.0, .018), energy);
+            jewel = mix(jewel, vec3(.94, 1.0, .42), ribbon * smoothstep(.35, .9, sin(u * 15.0 + w * 6.0)) * .39);
+          }
+          if (finishKind == 2.0) {
+            jewel += tint * gelGlow * (rim * .30 + edge * .22 + lower * .09);
+          } else if (finishKind == 1.0) {
+            jewel += tint * gelGlow * (.055 + rim * .10 + lower * .09);
+          } else {
+            jewel += coreTint * gelGlow * (.18 + rim * .22 + lower * .21);
+          }
           // Narrow diagonal softbox streaks stay near the upper/side shoulders.
           vec2 h = n.xy - vec2(-.52, .68);
           float leftWet = exp(-square((h.x + h.y * .52) * 4.5) - square((h.y - h.x * .50) * 10.0));
-          float leftDot = exp(-square((n.x + .75) * 15.0) - square((n.y - .40) * 8.0));
           float shoulderSoft = exp(-square((n.x + .45) * 4.0) - square((n.y - .73) * 6.0));
           float rightWet = exp(-square((n.x - .73) * 13.0) - square((n.y - .23) * 6.0));
-          float bottomGlint = exp(-square((n.x - .23) * 8.0) - square((n.y + .83) * 11.0));
           vec2 rimDirection = n.xy / max(.001, length(n.xy));
+          float bottomCrescent = exp(-square((facing - .32) * 9.0)) * smoothstep(.70, .95, dot(rimDirection, normalize(vec2(.12, -.98))));
           float crescent = exp(-square((facing - .43) * 12.0)) * smoothstep(.72, .95, dot(rimDirection, normalize(vec2(-.66, .75))));
           float catchLight = exp(-square((facing - .24) * 17.0)) * smoothstep(.92, .99, dot(rimDirection, normalize(vec2(.83, -.56))));
           float clearShoulder = smoothstep(.07, .27, facing);
-          float wet = clamp((leftWet * 1.05 + leftDot * .83 + shoulderSoft * .33 + rightWet * .68 + bottomGlint * .65 + crescent * 1.04 + catchLight * .84) * clearShoulder, 0.0, 1.0);
+          float wet = clamp((leftWet * 1.05 + shoulderSoft * .33 + rightWet * .68 + bottomCrescent * .60 + crescent * 1.04 + catchLight * .84) * clearShoulder, 0.0, 1.0);
           float pigment = smoothstep(.055, .75, 1.0 - texture2D(skinSurface, skinUV).r);
           float bareGel = 1.0 - pigment;
           wet *= bareGel * bareGel;
           vec3 lightColor = mix(jewel, vec3(1.0, .98, .93), wet * .95);
-          float amount = bareGel * clamp(.65 + rim * .22 + lower * .12 + edge * .12 + wet * .42, 0.0, .97);
+          float amount = bareGel * clamp((finishKind == 2.0 ? .79 : .65) + rim * .22 + lower * .12 + edge * .12 + wet * .42, 0.0, .97);
           gl_FragColor = vec4(lightColor, amount);
           #include <colorspace_fragment>
         }`,
@@ -381,80 +470,91 @@ function sheenMaterial(value) {
   return sheenMaterials.get(value);
 }
 
-function bubbleMaterial(value) {
-  if (!bubbleMaterials.has(value)) {
-    bubbleMaterials.set(value, new THREE.MeshPhysicalMaterial({
-      color: evolution(value).color, roughness: .12, clearcoat: 1, transmission: .78,
-      thickness: .16, ior: 1.31, attenuationColor: evolution(value).color, attenuationDistance: .32,
-      emissive: evolution(value).color, emissiveIntensity: .19,
-    }));
-  }
-  return bubbleMaterials.get(value);
-}
-
-function bubbleGeometries(value) {
-  if (!bakedBubbles.has(value)) {
-    bakedBubbles.set(value, [[-.83, -.23, .52, .095], [.82, -.33, .54, .12], [-.72, .29, -.62, .085]]
-      .map(([x, y, z, size]) => {
-        sculptScratch.set(x, y, z).normalize();
-        sculptBlobPoint(value, sculptScratch.x, sculptScratch.y, sculptScratch.z, sculptScratch).multiplyScalar(.96);
-        return bubbleGeometry.clone().scale(size, size, size).translate(sculptScratch.x, sculptScratch.y, sculptScratch.z);
-      }));
-  }
-  return bakedBubbles.get(value);
-}
-
 function supportSamples(value, reaction = 'idle') {
   const key = `${value}:${reaction}`;
   if (!gelSamples.has(key)) {
     const samples = [];
-    for (const geometry of [bodyGeometry(value, reaction), ...bubbleGeometries(value)]) {
-      const data = geometry.attributes.position.array;
-      for (let i = 0; i < data.length; i += 9) samples.push(data[i], data[i + 1], data[i + 2]);
-    }
+    const data = bodyGeometry(value,reaction).attributes.position.array;
+    for (let i = 0; i < data.length; i += 9) samples.push(data[i], data[i + 1], data[i + 2]);
     gelSamples.set(key, new Float32Array(samples));
   }
   return gelSamples.get(key);
 }
 
-export function createBlobMesh(value) {
+export function createBlobMesh(value, reaction = 'idle') {
   const rolling = new THREE.Group();
   const uniforms = newGelUniforms();
-  const material = gelPhysicalMaterial(bodyMaterial(value), uniforms);
-  const bubbleSkin = gelPhysicalMaterial(bubbleMaterial(value), uniforms);
-  const sheenSkin = sheenMaterial(value).clone();
+  const skin = skinTextures(value,reaction);
+  const material = gelPhysicalMaterial(bodyMaterial(value,reaction), uniforms);
+  const sheenSkin = sheenMaterial(value,reaction).clone();
+  // ShaderMaterial.clone clones texture uniforms too. Use the same cached map
+  // rather than uploading an otherwise identical private texture per creature.
+  sheenSkin.uniforms.skinSurface.value=skin.surfaceMap;
+  applySkinMaps(material,skin);
   Object.assign(sheenSkin.uniforms, uniforms);
-  const geometry = bodyGeometry(value);
+  const geometry = bodyGeometry(value,reaction);
   const face = new THREE.Mesh(geometry, material);
   rolling.add(face);
   const sheen = new THREE.Mesh(geometry, sheenSkin);
   sheen.scale.setScalar(1.007);
   sheen.renderOrder = 1;
   rolling.add(sheen);
-  for (const piece of bubbleGeometries(value)) rolling.add(new THREE.Mesh(piece, bubbleSkin));
   // The GPU warp can extend beyond static geometry bounds near a cushion.
   for (const mesh of rolling.children) mesh.frustumCulled = false;
   return {
-    rolling, face, sheen, expression: 'idle', uniforms, samples: supportSamples(value),
-    materials: [material, bubbleSkin, sheenSkin],
+    rolling, face, sheen, expression: reaction, uniforms, samples: supportSamples(value,reaction),
+    materials: [material, sheenSkin],
   };
+}
+
+function applySkinMaps(material,{map,surfaceMap}) {
+  material.map=map;
+  material.emissiveMap=map;
+  material.roughnessMap=surfaceMap;
+  material.transmissionMap=surfaceMap;
+  material.clearcoatMap=surfaceMap;
+  material.clearcoatRoughnessMap=surfaceMap;
 }
 
 export function updateBlobFace(meshes, value, reaction) {
   if (meshes.expression === reaction) return false;
   const next = skinTextures(value, reaction);
-  meshes.face.material.map = next.map;
-  meshes.face.material.emissiveMap = next.map;
-  meshes.face.material.roughnessMap = next.surfaceMap;
-  meshes.face.material.transmissionMap = next.surfaceMap;
-  meshes.face.material.clearcoatMap = next.surfaceMap;
-  meshes.face.material.clearcoatRoughnessMap = next.surfaceMap;
+  applySkinMaps(meshes.face.material,next);
   meshes.sheen.material.uniforms.skinSurface.value = next.surfaceMap;
   const geometry = bodyGeometry(value, reaction);
   meshes.face.geometry = meshes.sheen.geometry = geometry;
   meshes.samples = supportSamples(value, reaction);
   meshes.expression = reaction;
   return true;
+}
+
+// Small, independently scheduled CPU/GPU preparation steps. Rendering can
+// still build any unexpected expression synchronously through the same caches.
+export function prepareBlobSkin(value,reaction,stage,renderer) {
+  if(stage===0) skinTextures(value,reaction);
+  else if(stage===1) supportSamples(value,reaction);
+  else {
+    const skin=skinTextures(value,reaction);
+    renderer.initTexture(stage===2?skin.map:skin.surfaceMap);
+  }
+}
+
+export function likelyBlobSkins(game) {
+  if(game.phase!=='ready'||!game.currentBall) return [];
+  const shooter=game.currentBall.value;
+  const counts=new Map();
+  for(const ball of game.balls) counts.set(ball.value,(counts.get(ball.value)??0)+1);
+  const eligible=value=>value<2048&&((counts.get(value)??0)>=2 || ((counts.get(value)??0)>0&&value===game.nextValue));
+  const result=[shooter,...counts.keys()].find(eligible);
+  const first=result===undefined?null:result*2;
+  const chain=first&&first<2048&&counts.has(first)?first*2:null;
+  const plan=[];
+  if(first) plan.push([first,'merge'],[first,'idle']);
+  plan.push([shooter,'aim'],[shooter,'roll']);
+  if(chain) plan.push([chain,'merge'],[chain,'idle']);
+  if(first) plan.push([first,'roll']);
+  plan.push([shooter,'surprise'],[game.nextValue,'aim'],[game.nextValue,'roll']);
+  return [...new Map(plan.map(item=>[item.join(':'),item])).values()].slice(0,8);
 }
 
 export function disposeBlobMesh(meshes) {
@@ -477,23 +577,28 @@ export function blobSupport(value, orientation) {
   return support;
 }
 
-export function drawBlobIcon(canvas, value, revealed = true) {
-  const { color, light } = evolution(value);
-  canvas.width = canvas.height = 112;
+export function drawBlobIcon(canvas, value, { revealed = true, sticker = false } = {}) {
+  const { color, light, finish } = evolution(value);
+  canvas.width = canvas.height = sticker ? 336 : 112;
   const ctx = canvas.getContext('2d');
+  if (sticker) ctx.scale(3, 3);
   const cx = 56, cy = 57;
-  if (revealed) {
+  if (revealed && !sticker) {
     const glow = ctx.createRadialGradient(cx, 98, 3, cx, 98, 46);
     glow.addColorStop(0, color + 'bb');
     glow.addColorStop(.72, color + '35');
     glow.addColorStop(1, color + '00');
     ellipse(ctx, cx, 98, 45, 12, glow);
   }
+  if (!revealed) {
+    ellipse(ctx, cx, 56.5, 42, 41.5, '#71537e');
+    return;
+  }
   const bodyFill = ctx.createRadialGradient(cx - 14, cy - 22, 2, cx + 3, cy + 5, 47);
-  bodyFill.addColorStop(0, revealed ? colorMix(color, light, .62) : '#48647d');
-  bodyFill.addColorStop(.47, revealed ? color : '#2c455d');
-  bodyFill.addColorStop(.84, revealed ? colorMix(color, '#101e37', .50) : '#1a304a');
-  bodyFill.addColorStop(1, revealed ? colorMix(color, light, .42) : '#304a63');
+  bodyFill.addColorStop(0, colorMix(color, light, finish === 'smoked' ? .26 : .62));
+  bodyFill.addColorStop(.47, color);
+  bodyFill.addColorStop(.84, colorMix(color, '#101e37', .50));
+  bodyFill.addColorStop(1, colorMix(color, light, .42));
   ctx.fillStyle = bodyFill;
   ctx.beginPath();
   ctx.moveTo(14, 58);
@@ -502,34 +607,60 @@ export function drawBlobIcon(canvas, value, revealed = true) {
   ctx.bezierCurveTo(98, 86, 80, 98, 56, 98);
   ctx.bezierCurveTo(32, 98, 14, 86, 14, 58);
   ctx.closePath();
-  ctx.fill();
-  if (revealed) {
-    ctx.strokeStyle = colorMix(color, light, .65);
-    ctx.lineWidth = 2.5;
+  if (sticker) {
+    ctx.strokeStyle = '#fff9ed';
+    ctx.lineWidth = 8;
     ctx.stroke();
-    ctx.save();
-    ctx.clip();
-    const innerGlow = ctx.createRadialGradient(cx + 2, 91, 4, cx + 2, 91, 43);
-    innerGlow.addColorStop(0, light + 'd0');
-    innerGlow.addColorStop(.46, color + '75');
-    innerGlow.addColorStop(1, color + '00');
-    ellipse(ctx, cx + 2, 91, 44, 37, innerGlow);
-    ctx.drawImage(drawFace(value), cx - 33, cy - 25, 66, 54);
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(255,255,255,.87)';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(23, 45);
-    ctx.quadraticCurveTo(30, 28, 44, 23);
-    ctx.stroke();
-    ctx.strokeStyle = light;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(29, 82);
-    ctx.quadraticCurveTo(47, 98, 69, 92);
-    ctx.stroke();
-    ellipse(ctx, 25, 71, 3, 3, '#ffffffb0');
-    ellipse(ctx, 88, 65, 3, 4, '#ffffffa0');
   }
+  ctx.fill();
+  ctx.strokeStyle = colorMix(color, light, .65);
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.save();
+  ctx.clip();
+  const innerGlow = ctx.createRadialGradient(cx + 2, 91, 4, cx + 2, 91, 43);
+  innerGlow.addColorStop(0, light + (finish === 'smoked' ? '86' : 'd0'));
+  innerGlow.addColorStop(.46, color + '75');
+  innerGlow.addColorStop(1, color + '00');
+  ellipse(ctx, cx + 2, 91, 44, 37, innerGlow);
+  if (finish === 'opal') {
+    const pearl=ctx.createLinearGradient(14,32,98,86);
+    pearl.addColorStop(0,'#9debee45');pearl.addColorStop(.52,'#dbb2fa55');pearl.addColorStop(1,'#f8d7a145');
+    ctx.fillStyle=pearl;ctx.fillRect(0,0,112,112);
+  }
+  if (finish === 'cosmic') {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [width, tint] of [[17, '#b8ff3945'], [8, '#d7ff52ba'], [3, '#efff91e8']]) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = tint;
+      ctx.beginPath();
+      ctx.moveTo(9, 96);
+      ctx.bezierCurveTo(36, 76, 82, 98, 96, 60);
+      ctx.bezierCurveTo(107, 30, 60, 42, 74, 15);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#d7ff52a0';
+    ctx.beginPath();
+    ctx.moveTo(22, 78);
+    ctx.bezierCurveTo(6, 55, 24, 44, 43, 41);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.drawImage(drawFace(value), cx - 33, cy - 25, 66, 54);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,.87)';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(23, 45);
+  ctx.quadraticCurveTo(30, 28, 44, 23);
+  ctx.stroke();
+  ctx.strokeStyle = light;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(29, 82);
+  ctx.quadraticCurveTo(47, 98, 69, 92);
+  ctx.stroke();
 }

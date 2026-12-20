@@ -8,6 +8,18 @@
     "docs/DECISIONS.md",
     "docs/QUESTIONS.md",
     "package.json",
+    "../docs/handoffs/2026-12-20-blobquake-first-color-stutter.md",
+    "../docs/handoffs/2026-12-20-blobquake-player-xp-tables.md",
+    "../docs/handoffs/2026-12-20-blobquake-approved-blob-roster.md",
+    "../docs/handoffs/2026-12-20-blobquake-style-pressure.md",
+    "src/progression.js",
+    "src/arenas.js",
+    "../docs/handoffs/2026-12-20-blobquake-sticker-preview.md",
+    "src/game.js",
+    "test/game.test.js",
+    "../docs/handoffs/2026-12-20-blobquake-ultimate-circle-repulsion.md",
+    "../docs/handoffs/2026-12-20-blobquake-slim-rails-landscape.md",
+    "../docs/handoffs/2026-12-19-blobquake-jewel-lighting-push.md",
     "../docs/handoffs/2026-12-19-blobquake-jewel-lighting.md",
     "../docs/handoffs/2026-12-19-blobquake-protected-spawn-push.md",
     "../docs/handoffs/2026-12-19-blobquake-protected-spawn.md",
@@ -41,11 +53,26 @@
     "19 December 2026, owner: Refined jelly motion with round bodies, integrated gel faces, more polished three-dimensional stretch, thinner intermittent trails and varied motion particles (MP3D-020). Attached rolling faces and actual final pose remain.",
     "19 December 2026, owner: Requested hairless creatures, faces organically integrated with the jelly, direction dots showing changes at cushion and creature hits, and stronger/colorful dots indicating shot power (MP3D-021). Existing controls, fixed rolling faces and actual final pose remain.",
     "19 December 2026, owner: Requested a shorter aiming guide and increased gameplay spectacle informed by the Creative Manager. Retain the power and nearby deflection cues and existing gameplay rules (MP3D-022).",
-    "19 December 2026, owner: Requested only the first trajectory change, an even shorter guide, a visible protected shooting circle with proximity pulse, and continued play whenever the actual next creature fits. MP3D-023 supersedes the fixed-origin/blocked-point parts of MP3D-001/003. Owner authorized publication of this revision."
+    "19 December 2026, owner: Requested only the first trajectory change, an even shorter guide, a visible protected shooting circle with proximity pulse, and continued play whenever the actual next creature fits. MP3D-023 supersedes the fixed-origin/blocked-point parts of MP3D-001/003. Owner authorized publication of this revision.",
+    "20 December 2026, owner: Requested 50% longer active aim dots, plain turn dots without arrow/enlarged marker, maximum visual table width, thinner edges and improved landscape play (MP3D-024).",
+    "20 December 2026, owner: Ultimate should quietly repel blobs from the protected shooting circle to make the feat feel rewarding (MP3D-025). Existing Ultimate and legal next-placement rules remain in effect.",
+    "20 December 2026, owner: Keep the portrait layout for landscape too (MP3D-026), superseding MP3D-024's provisional lateral camera and side HUD.",
+    "20 December 2026, owner: Larger eligible NEXT levels appear less often and levels 9–11 (512, 1024, 2048) are merge-only (MP3D-027).",
+    "20 December 2026, owner via Art Director: Approved Plum & Lime #221331 / #7540F5 / #D6FA4A for the UI, background and table (MP3D-028). Sticker Preview #4 subsequently selected (MP3D-033).",
+    "20 December 2026, owner: Previously approved permanent achievement stars for automatic table unlocks (MP3D-029), later superseded by MP3D-032.",
+    "20 December 2026, owner: Previously approved spendable cosmetic coins (MP3D-030), later superseded by MP3D-032.",
+    "20 December 2026, owner: Previously approved achievement-only cosmetics (MP3D-031), later superseded by MP3D-032.",
+    "20 December 2026, owner: Achievement XP raises persistent player level and automatically unlocks tables at certain levels. Tables only; MP3D-032 supersedes stars, shop, coins and cosmetic rewards (MP3D-029–031).",
+    "20 December 2026, owner via Creative Manager: Selected Sticker Preview #4 and authorized implementation in the Plum & Lime palette (MP3D-033).",
+    "20 December 2026, owner: Approved initial 60 one-time achievements/6000 XP, 20 cumulative player levels and eight automatic table unlocks for implementation (MP3D-034).",
+    "20 December 2026, owner via Art Director: Approved the final eleven-creature lineup and requested in-game update (MP3D-035). Earlier provisional color/personality mappings superseded.",
+    "20 December 2026, owner via Creative Manager: Approved Style Pressure option B with scoring up to ×2 and post-explosion meter ×1.4 (MP3D-036).",
+    "20 December 2026, owner via Art Director: Remove decorative spots and strengthen body emission/floor glow with blob size (MP3D-037).",
+    "20 December 2026, owner via Art Director: Evolution tracker creatures increase in size by tier, and NEXT shows actual in-game body size (MP3D-038)."
   ],
   "team": {
     "manager": "01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1",
     "librarian": "01a28e55-45e8-7740-80de-efa81aa28d17"
   },
-  "notes": "19 December 2026: PM accepted local V2 jewel-lighting at http://localhost:4178 following owner request to refine graphics and commit/push again. Rich jewel gel, compact stylized contact light, continuous teal felt, polished rails and compact HUD are local visual choices awaiting owner feel approval. MP3D-023 protected spawn and first-turn aim, spectacle, scoring, Ultimate and discoveries remain unchanged. Owner visual/difficulty feel, actual phone GPU/readability and audible mix remain open. Publication authorized, verification pending at cutoff; exact evidence to workspace docs/handoffs/2026-12-19-blobquake-jewel-lighting-push.md. Previous verified protected-spawn release 15abac7/run 50514106231 matched hosted/local HTML/JS/CSS. Earlier d8cf48c and e256fa4 are historical. See docs/README.md, docs/QUESTIONS.md, Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
+  "notes": "20 December 2026: PM accepted integrated local V2 at http://localhost:4178 with tier-scaled tracker/actual-size NEXT (MP3D-038), smooth glow, first-merge optimizations, player XP/eight arenas, approved roster and Style Pressure. Prior measured SwiftShader build: median following-frame interval 691.7→183.3 ms, links 48→0, scores matched; no retiming in HUD revision. Owner feel, physical-device layout/performance, long-run balance and hosted interactive checks remain open. Owner authorized Git Operator commit/push to mcorcosa/blobquake main and automatic Pages deployment; verification pending at cutoff, exact evidence to workspace docs/handoffs/2026-12-20-blobquake-integrated-v2-push.md. Earlier verified jewel-lighting release 137e0e6/run 50516071980 is historical. Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions show status. See docs/README.md and docs/QUESTIONS.md. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
 }

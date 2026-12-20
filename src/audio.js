@@ -62,6 +62,14 @@ export class MergeAudio {
     this.tone('sine', 155 + strength * 100, 67, now + .004, .105, .025 + strength * .045);
   }
 
+  playBlast() {
+    if (this.muted || this.context?.state !== 'running') return;
+    const now = this.context.currentTime;
+    this.tone('triangle', 170, 45, now, .39, .15);
+    this.tone('sine', 235, 60, now + .025, .32, .12);
+    this.tone('sine', 495, 990, now + .075, .2, .035);
+  }
+
   playMerges(events) {
     if (this.muted || this.context?.state !== 'running') return;
 
