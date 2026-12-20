@@ -177,7 +177,10 @@ view.canvas.addEventListener('pointerup', event => {
   if (drag?.id !== event.pointerId) return;
   audio.unlock();
   updateDrag(event);
+  const shooter = game.currentBall;
   if (aim && game.shoot(aim.dx, aim.dz, aim.power)) {
+    view.recordLaunch(shooter,aim);
+    audio.playLaunch(aim.power);
     mergeChain = 0;
     progressionUi.beginShot();
   }
@@ -245,8 +248,9 @@ function animate(now) {
   const mergeEvents = game.mergeEvents.splice(0).map(event => ({ ...event, chain: ++mergeChain }));
   if (game.phase !== 'moving') mergeChain = 0;
   audio.playMerges(mergeEvents);
+  const bank = view.pendingImpactBank;
   const impact = view.takeImpact();
-  if (!mergeEvents.length) audio.playImpact(impact);
+  if (!mergeEvents.length) audio.playImpact(impact,bank);
   view.render(game, aim, elapsed, mergeEvents, Boolean(drag));
   requestAnimationFrame(animate);
 }

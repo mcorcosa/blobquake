@@ -20,9 +20,9 @@ export function registerJellyImpact(motion, previousVx, previousVz, ball, waveHi
   if (waveHit || delta > 1.15 && (Math.hypot(previousVx, previousVz) > .3 || ball.reaction === 'surprise' || ball.reaction === 'terror')) {
     const strength = waveHit ? clamp(delta / 5, .28, 1) : clamp(delta / 9, 0, 1);
     motion.impact = Math.max(motion.impact, strength);
-    motion.alongVelocity -= strength * 1.55;
-    motion.crossVelocity += strength * 1.10;
-    motion.heightVelocity -= strength * .60;
+    motion.alongVelocity -= strength * 2.15;
+    motion.crossVelocity += strength * 1.55;
+    motion.heightVelocity -= strength * .85;
     if (waveHit) {
       motion.waveRecoil = Math.max(motion.waveRecoil, strength);
       motion.yaw = Math.atan2(ball.vx - previousVx, ball.vz - previousVz);
@@ -36,12 +36,12 @@ export function registerJellyImpact(motion, previousVx, previousVz, ball, waveHi
 }
 
 export function registerMergeRecoil(motion, ball, impact, chain=1) {
-  const strength=clamp(.24+.54*impact+.10*Math.min(3,chain-1),0,1);
+  const strength=clamp(.29+.58*impact+.13*Math.min(3,chain-1),0,1);
   if(Math.hypot(ball.vx,ball.vz)>.04) motion.yaw=Math.atan2(ball.vx,ball.vz);
   motion.impact=Math.max(motion.impact,strength);
-  motion.alongVelocity-=strength*2.7;
-  motion.crossVelocity+=strength*1.65;
-  motion.heightVelocity-=strength*.9;
+  motion.alongVelocity-=strength*3.1;
+  motion.crossVelocity+=strength*2.05;
+  motion.heightVelocity-=strength*1.1;
 }
 
 function spring(motion, axis, target, step) {
@@ -72,7 +72,7 @@ export function updateJellyMotion(motion, ball, aim, dt) {
   }
   if (motion.wasAiming && !aim && speed > .1) {
     motion.release = 1;
-    motion.alongVelocity += .9;
+    motion.alongVelocity += 1.15;
   }
   motion.wasAiming = Boolean(aim);
   const { impact, release, waveRecoil } = motion;
@@ -80,9 +80,9 @@ export function updateJellyMotion(motion, ball, aim, dt) {
   const target = aim ? {
     along: 1 + .58 * pull, cross: 1 - .22 * pull, height: 1 - .39 * pull,
   } : {
-    along: 1 + .48 * ratio + .19 * release - .54 * impact - .34 * waveRecoil,
-    cross: 1 - .17 * ratio + .22 * impact + .23 * waveRecoil,
-    height: 1 - .31 * ratio - .05 * release + .12 * impact + .13 * waveRecoil,
+    along: 1 + .48 * ratio + .25 * release - .60 * impact - .34 * waveRecoil,
+    cross: 1 - .17 * ratio + .26 * impact + .23 * waveRecoil,
+    height: 1 - .31 * ratio - .05 * release + .14 * impact + .13 * waveRecoil,
   };
   const steps = Math.max(1, Math.ceil(dt / .012));
   for (let i = 0; i < steps; i++) {

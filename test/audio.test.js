@@ -8,7 +8,7 @@ test('one layered chime per merge is staggered during a chain and respects mute'
   audio.context = { state: 'running', currentTime: 10 };
   audio.tone = (...parameters) => tones.push(parameters);
   audio.playMerges([{ value: 4, chain: 1 }, { value: 4, chain: 2 }]);
-  assert.equal(tones.length, 4, 'two tones per merge, including both chain events');
+  assert.equal(tones.length, 5, 'both merge chimes plus one short second-chain accent');
   assert.equal(tones[0][0], 'triangle');
   assert.equal(tones[1][0], 'sine');
   assert.ok(tones[2][1] > tones[0][1], 'even a same-tier chain climbs in pitch');
@@ -16,12 +16,12 @@ test('one layered chime per merge is staggered during a chain and respects mute'
   assert.ok(tones.reduce((sum, tone) => sum + tone[5], 0) < 1);
   audio.setMuted(true);
   audio.playMerges([{ value: 16 }]);
-  assert.equal(tones.length, 4);
+  assert.equal(tones.length, 5);
   assert.equal(audio.nextStart, 0);
   audio.setMuted(false);
   audio.context.state = 'suspended';
   audio.playMerges([{ value: 16 }]);
-  assert.equal(tones.length, 4);
+  assert.equal(tones.length, 5);
 });
 
 test('ordinary impacts use a quiet debounced pop and wave mergers a deeper boom', () => {
@@ -31,16 +31,16 @@ test('ordinary impacts use a quiet debounced pop and wave mergers a deeper boom'
   audio.tone = (...parameters) => tones.push(parameters);
   audio.playImpact(.8);
   audio.playImpact(.9);
-  assert.equal(tones.length, 1);
+  assert.equal(tones.length, 2);
   assert.ok(tones[0][1] > tones[0][2]);
   audio.context.currentTime = .12;
   audio.playMerges([{ value: 32 }]);
-  assert.ok(tones[3][2] < tones[0][2] && tones[3][4] > tones[0][4] && tones[3][5] > tones[0][5]);
+  assert.ok(tones[4][2] < tones[0][2] && tones[4][4] > tones[0][4] && tones[4][5] > tones[0][5]);
   audio.playImpact(1);
-  assert.equal(tones.length, 4);
+  assert.equal(tones.length, 5);
   audio.setMuted(true);
   audio.playImpact(1);
-  assert.equal(tones.length, 4);
+  assert.equal(tones.length, 5);
 });
 
 test('a later low-tier merge in the same wave chain still climbs melodically across frames', () => {
@@ -54,7 +54,7 @@ test('a later low-tier merge in the same wave chain still climbs melodically acr
   assert.ok(tones[3][2] > tones[0][2]);
   audio.context.currentTime = 1;
   audio.playMerges([{ value: 4, chain: 1 }]);
-  assert.equal(tones[5][2], 420);
+  assert.equal(tones[6][2], 420);
 });
 
 test('large tiers add impact and harmonic layers while bounding overlapping chain gain', () => {
@@ -74,15 +74,28 @@ test('large tiers add impact and harmonic layers while bounding overlapping chai
   assert.ok(peakBound * 0.65 < 1);
 });
 
-test('ultimate merge schedules a distinct bounded five-tone boom', () => {
+test('ultimate merge schedules a distinct bounded six-tone boom', () => {
   const audio = new MergeAudio();
   audio.context = { state: 'running', currentTime: 0 };
   const tones = [];
   audio.tone = (...parameters) => tones.push(parameters);
   audio.playMerges([{ value: 4096, ultimate: true }]);
-  assert.equal(tones.length, 5);
+  assert.equal(tones.length, 6);
   assert.ok(tones[0][1] > tones[0][2]);
   assert.ok(tones.reduce((sum, tone) => sum + tone[5], 0) * .65 < 1);
+});
+
+test('launch has a power-sensitive snap; banks have a distinct debounced higher impact and respect mute',()=>{
+  const audio=new MergeAudio(),tones=[];
+  audio.context={state:'running',currentTime:0};audio.tone=(...args)=>tones.push(args);
+  audio.playLaunch(.2);audio.playLaunch(.9);
+  assert.equal(tones.length,4);assert.ok(tones[2][2]>tones[0][2]&&tones[2][5]>tones[0][5]);
+  audio.playImpact(.7,false);audio.playImpact(.9,true);
+  assert.equal(tones.length,6);
+  audio.context.currentTime=.2;audio.playImpact(.7,true);
+  assert.equal(tones.length,8);assert.ok(tones[7][1]>tones[5][1]);
+  audio.setMuted(true);audio.playLaunch(1);audio.playImpact(1,true);
+  assert.equal(tones.length,8);
 });
 
 test('very long chains cap scheduled start lag and active oscillator count', () => {

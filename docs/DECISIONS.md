@@ -407,3 +407,13 @@ Later the same day the owner clarified “tilt too early. do it after the schoic
 | MP3D-049 | Confirmed decision, refined 20 December | Finish an Ultimate blast with a slight forward tilt of the table only after all shockwave-driven motion and follow-on waves/chains have settled. Surviving blobs roll physically downhill toward the far end, away from the shooting circle. The table returns level and settles again before spawning. Retain the Ultimate award, natural contacts/chains, Wild eligibility and subtle circle protection (MP3D-015/025/043/045). |
 
 The accepted timing correction waits for the ordinary physical settlement gate, including 27 uninterrupted quiet simulation steps after all motion and waves, then starts the pending tilt. A second settlement gate follows the return to level. Peak pitch 6.923°, duration 1.05 s, force, speed cap, overlapping-wave handling and pitch-only zoom remain provisional. The original upright 30°/27° viewpoint is restored exactly at level. The earlier immediate post-wave timing remains historical in the [same handoff, dated correction](../../docs/handoffs/2026-12-20-blobquake-ultimate-table-tip.md#timing-correction--2026-12-20-wait-for-complete-physical-settlement).
+
+## Presentation-only spectacle — 20 December 2026
+
+Authority for MP3D-050 is the owner's direct PM chat request “lets improve the overall feel, animations and feedback. i want more spectacle, havoc. dont change the gameplay, just the presentation”, recorded in PM assignment `f78727fd-77f5-4e4b-a42b-9019d0d384ef`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-050 | Confirmed decision | Improve gameplay feel through more expressive audiovisual presentation, animations, feedback and spectacle, while preserving all gameplay rules, physics, input, scoring and progression. |
+
+The accepted local Havoc pass includes actual-event release/contact/rail feedback, colorful merge accents, elastic visual recoil, award clarity and expanded audio cues. Exact art, sound, effect intensity and timing are provisional owner-playtest choices. [Presentation Havoc handoff](../../docs/handoffs/2026-12-20-blobquake-presentation-havoc.md). The separate motivation roadmap remains proposed.

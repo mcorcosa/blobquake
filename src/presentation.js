@@ -4,14 +4,15 @@ import { config, radiusFor } from './game.js';
 import { createStyleGauge } from './style-gauge.js';
 import { fitTwinElbows } from './twin-elbows.js';
 import { createWildTransfer } from './wild-transfer.js';
-import { visualReward } from './feedback.js';
+import { visualReward, layoutMergeAwards } from './feedback.js';
 import { evolution, maxEvolution } from './roster.js';
 import { createBlobMesh, disposeBlobMesh, updateBlobFace, uprightOrientation, blobLighting, likelyBlobSkins, prepareBlobSkin, availableBlobPreparationStage } from './blobs.js';
 import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, registerMergeRecoil, updateJellyMotion } from './jelly-motion.js';
 import { updateGelUniforms } from './gel-deform.js';
 import { predictShot, sampleAimPath, aimDotLimit } from './aim-prediction.js';
 import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from './spectacle.js';
-import { getArena, fitsArena } from './arenas.js';
+import { getArena, fitsArena, boundaryAt } from './arenas.js';
+import { HavocEffects, impactStarGeometry } from './havoc.js';
 import { GroundBlobEffects } from './ground-blobs.js';
 
 const tableStyle = Object.freeze({
@@ -349,7 +350,8 @@ export class PoolView {
 
     this.plane = new THREE.PlaneGeometry(1, 1);
     this.particleGeometry = new THREE.SphereGeometry(1, 9, 6);
-    this.sparkGeometry = new THREE.OctahedronGeometry(1, 0);
+    this.sparkGeometry = impactStarGeometry();
+    this.havoc = new HavocEffects(this.arenaRoot,this.sparkGeometry);
     this.effectRingGeometry = new THREE.RingGeometry(.965, 1, 56);
     this.ultimateRingGeometry = new THREE.RingGeometry(.96, 1, 76);
     this.arenaClip = [
@@ -387,6 +389,7 @@ export class PoolView {
     this.rollStates = new Map();
     this.effects = [];
     this.pendingImpact = 0;
+    this.pendingImpactBank = false;
     this.impactCursor = 0;
     const impactGeometry = new THREE.RingGeometry(.78, 1, 32);
     this.impactPuffs = Array.from({ length: 12 }, () => {
@@ -487,6 +490,7 @@ export class PoolView {
       if(mesh.material!==this.shadowMaterial) mesh.material?.dispose();
     }
     this.arena=arena;
+    this.havoc.setArena(arena);
     const before=new Set(this.arenaRoot.children);
     if(arena.id==='classic') this.addTable(); else this.addShapedTable(arena);
     this.tableMeshes=this.arenaRoot.children.filter(mesh=>!before.has(mesh));
@@ -636,7 +640,11 @@ export class PoolView {
     this.setTablePitch(this.tablePitch,true);
     this.renderer.setSize(width, height, false);
     this.onResize?.();
-    for (const effect of this.effects) effect.scoreWidth = effect.floatingScore.offsetWidth;
+    for (const effect of this.effects) {
+      effect.scoreWidth=effect.floatingScore.offsetWidth;
+      effect.scoreHeight=effect.floatingScore.offsetHeight;
+      effect.scoreFontSize=parseFloat(getComputedStyle(effect.floatingScore).fontSize);
+    }
   }
 
   setTablePitch(angle, force = false) {
@@ -713,9 +721,15 @@ export class PoolView {
       const waveHit = ball.reaction === 'terror' && (state.reaction !== 'terror' || ball.reactionFor > state.reactionFor + .001);
       const impact = registerJellyImpact(state.motion, state.vx, state.vz, ball, waveHit);
       if (impact > 0) {
+        const wall=boundaryAt(this.arena,ball.x,ball.z);
+        const bank=!waveHit && wall.distance<=ball.radius+.07 && state.vx*wall.nx+state.vz*wall.nz<-.1 && ball.vx*wall.nx+ball.vz*wall.nz>.1;
         this.jellyEffects.recordImpact(ball, state.vx, state.vz, state.trail, impact, waveHit);
-        this.recordImpactPuff(ball, impact, waveHit);
-        if (!waveHit) this.pendingImpact = Math.max(this.pendingImpact, impact);
+        this.havoc.impact(ball,state.vx,state.vz,impact,waveHit,bank);
+        this.recordImpactPuff(ball, impact, waveHit,bank,Math.atan2(ball.vz-state.vz,ball.vx-state.vx));
+        if (!waveHit && impact>this.pendingImpact) {
+          this.pendingImpact=impact;
+          this.pendingImpactBank=bank;
+        }
       }
       const dx = ball.x - state.x;
       const dz = ball.z - state.z;
@@ -733,18 +747,24 @@ export class PoolView {
     }
   }
 
-  recordImpactPuff(ball, strength, waveHit) {
+  recordLaunch(ball, aim) {
+    this.havoc.launch(ball,aim);
+  }
+
+  recordImpactPuff(ball, strength, waveHit, bank, direction) {
     const puff = this.impactPuffs[this.impactCursor];
     this.impactCursor = (this.impactCursor + 1) % this.impactPuffs.length;
-    Object.assign(puff, { age: 0, radius: ball.radius, strength, waveHit });
+    Object.assign(puff, { age: 0, radius: ball.radius, strength, waveHit, bank });
     puff.mesh.position.set(ball.x, .041, ball.z);
-    puff.mesh.material.color.set(waveHit ? '#fff0a0' : ballColor(ball.value));
+    puff.mesh.rotation.set(-Math.PI/2,0,-direction);
+    puff.mesh.material.color.set(waveHit||bank ? '#ffe685' : evolution(ball.value).light);
     puff.mesh.visible = true;
   }
 
   takeImpact() {
     const strength = this.pendingImpact;
     this.pendingImpact = 0;
+    this.pendingImpactBank = false;
     return strength;
   }
 
@@ -755,7 +775,8 @@ export class PoolView {
       const phase = puff.age / (puff.waveHit ? .28 : .20);
       puff.mesh.visible = phase < 1;
       puff.mesh.material.opacity = Math.max(0, 1 - phase) * (.28 + puff.strength * .43);
-      puff.mesh.scale.setScalar(puff.radius * (1.1 + (1 - (1 - Math.min(1, phase)) ** 2) * (1.3 + puff.strength * .7)));
+      const size=puff.radius*(1.1+(1-(1-Math.min(1,phase))**2)*(1.3+puff.strength*.7));
+      puff.mesh.scale.set(size*(puff.bank?1.32:1.08),size*(puff.bank?.68:.88),1);
     }
   }
 
@@ -919,7 +940,8 @@ export class PoolView {
     for(const mesh of this.effectWarmDrawQueue.splice(0)) this.disposeWarmMesh(mesh);
     const reward = visualReward(event.value, event.ultimate, event.chain);
     if (this.effects.length >= 8) this.disposeEffect(this.effects.shift());
-    const ringColors = ['#ffd951', '#ffb933', '#ffe28b', '#ffd264'];
+    const accent=evolution(Math.min(event.value,2048)).light;
+    const ringColors = [event.shockwave?'#ffd951':accent, '#ffb933', accent, '#ffd264'];
     const rings = Array.from({ length: reward.rings }, (_, index) => {
       const material=this.takeRingMaterial();
       material.color.set(ringColors[index]);material.opacity=1;
@@ -939,10 +961,13 @@ export class PoolView {
     this.arenaRoot.add(aura);
     const burst = createMergeBurst(event,reward,this.particleGeometry,this.sparkGeometry,this.effectMaterials.bursts.pop());
     for (const mesh of burst.meshes) this.arenaRoot.add(mesh);
+    this.havoc.merge(event,reward);
     if (event.chain > 1) {
       this.chainAge = 0;
       this.chainFlourish.hidden = false;
-      this.chainFlourish.textContent = `CHAIN REACTION! · ${event.chain} MERGES`;
+      this.chainFlourish.dataset.level=String(Math.min(4,event.chain));
+      const title=event.chain===2?'DOUBLE SPLASH!':event.chain===3?'TRIPLE TREMOR!':'BLOB HAVOC!';
+      this.chainFlourish.textContent = `${title} · ${event.chain} MERGES`;
     }
 
     const floatingScore = document.createElement('span');
@@ -955,7 +980,7 @@ export class PoolView {
       title.textContent = 'ULTIMATE BLOBQUAKE!';
       floatingScore.prepend(title);
     }
-    floatingScore.style.setProperty('--reward-size', `${4 + reward.strength * 16 + reward.flourish * 6}px`);
+    floatingScore.style.setProperty('--reward-size', `${4 + reward.strength * 16 + reward.flourish * 9}px`);
     floatingScore.style.setProperty('--reward-glow', `${5 + reward.strength * 12 + reward.flourish * 6}px`);
     if (reward.strength >= 0.4) floatingScore.style.color = '#fff9d6';
     this.host.append(floatingScore);
@@ -967,7 +992,9 @@ export class PoolView {
       flash.className = 'quake-flash';
       this.host.prepend(flash);
     }
-    this.effects.push({ event, reward, rings, aura, burst, particles: burst.particles, floatingScore, lane, scoreWidth: floatingScore.offsetWidth, flash, age: 0 });
+    this.effects.push({ event, reward, rings, aura, burst, particles: burst.particles, floatingScore, lane,
+      scoreWidth:floatingScore.offsetWidth,scoreHeight:floatingScore.offsetHeight,scoreFontSize:parseFloat(getComputedStyle(floatingScore).fontSize),
+      placement:{x:0,y:0,opacity:1,minimumY:0},flash,age:0 });
   }
 
   takeRingMaterial() {
@@ -1047,10 +1074,12 @@ export class PoolView {
     const x = (point.x + 1) / 2 * this.host.clientWidth + lane * (38 + reward.strength * 24);
     const y = (1 - point.y) / 2 * this.host.clientHeight - 14 - reward.strength * 8 - progress * (55 + reward.strength * 15);
     const bound = effect.scoreWidth / 2 + 5;
-    floatingScore.style.left = `${THREE.MathUtils.clamp(x, bound, this.host.clientWidth - bound)}px`;
     const clearance = this.chainFlourish.hidden ? 5 : 29;
-    floatingScore.style.top = `max(calc(var(--rail-top) + ${clearance}px + ${event.ultimate ? 1.3 : .8}em), ${y}px)`;
-    floatingScore.style.opacity = String(Math.min(1, (1 - progress) / 0.28));
+    const minimumY=(parseFloat(this.host.style.getPropertyValue('--rail-top'))||0)+clearance+effect.scoreFontSize*(event.ultimate?1.3:.8);
+    effect.placement.x=THREE.MathUtils.clamp(x,bound,this.host.clientWidth-bound);
+    effect.placement.y=Math.max(minimumY,y);
+    effect.placement.minimumY=minimumY;
+    effect.placement.opacity=Math.min(1,(1-progress)/.28);
     floatingScore.style.transform = `translate(-50%, -50%) scale(${1 + Math.sin(Math.PI * progress) * (.18 + .12 * reward.strength + .1 * reward.flourish)})`;
     return true;
   }
@@ -1068,8 +1097,10 @@ export class PoolView {
     this.releaseRetiredBalls(true);
     this.rollStates.clear();
     this.jellyEffects.clear();
+    this.havoc.clear();
     for (const mesh of this.styleAura) mesh.visible = false;
     this.pendingImpact = 0;
+    this.pendingImpactBank = false;
     for (const puff of this.impactPuffs) puff.mesh.visible = false;
     this.chainFlourish.hidden = true;
     for (const effect of this.effects) this.disposeEffect(effect);
@@ -1150,10 +1181,17 @@ export class PoolView {
       this.disposeEffect(effect);
       return false;
     });
+    layoutMergeAwards(this.effects,this.viewWidth);
+    for(const {floatingScore,placement} of this.effects) {
+      floatingScore.style.left=`${placement.x}px`;
+      floatingScore.style.top=`${placement.y}px`;
+      floatingScore.style.opacity=String(placement.opacity);
+    }
     this.transfer.update(game, dt, aiming || Boolean(aim));
     this.syncBalls(game, aim, aiming, dt);
     this.jellyEffects.update(dt);
     this.updateImpactPuffs(dt);
+    this.havoc.update(dt);
     if (!this.chainFlourish.hidden) {
       this.chainAge += dt;
       const phase = this.chainAge / 1.10;

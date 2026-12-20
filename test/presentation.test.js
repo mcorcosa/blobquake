@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { applyBallRoll, fitPoolCamera, tableOutlinePoints, gaugeAnchor, PoolView } from '../src/presentation.js';
-import { visualReward } from '../src/feedback.js';
+import { visualReward, layoutMergeAwards } from '../src/feedback.js';
 import { blobSupport, blobLighting, expressionFor, sculptBlobPoint, likelyBlobSkins } from '../src/blobs.js';
 import { PoolGame, config, radiusFor } from '../src/game.js';
 import { roster } from '../src/roster.js';
@@ -12,6 +12,7 @@ import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, regis
 import { deformGelAxis,newGelUniforms,updateGelUniforms } from '../src/gel-deform.js';
 import { GroundBlobEffects } from '../src/ground-blobs.js';
 import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from '../src/spectacle.js';
+import { HavocEffects, havocCapacity, impactStarGeometry } from '../src/havoc.js';
 
 test('perspective fits both cushions and the apron and preserves raycast coordinates', () => {
   const camera = new THREE.PerspectiveCamera();
@@ -224,6 +225,7 @@ test('merge recoil proportional to actual impact and chain has a stronger ground
 
 test('natural final rolling orientation freezes indefinitely while jelly deformation relaxes', () => {
   const view = { rollStates: new Map(), camera: { position: new THREE.Vector3(0, 30, 18) }, pendingImpact: 0,
+    arena:arenas[0],havoc:{impact(){}},
     recordImpactPuff() {},
     jellyEffects: { recordMovement() {}, recordImpact() {} } };
   const ball = { id: 1, value: 2, radius: .36, x: 0, z: 0, vx: 0, vz: 0 };
@@ -534,6 +536,50 @@ test('crowded preparation covers several nearby simultaneous merge tiers and sta
   const before=JSON.stringify(game.balls),plan=likelyBlobSkins(game),merges=plan.filter(job=>job[1]==='merge').map(job=>job[0]);
   assert.ok([4,8,16,32,64,256].every(value=>merges.includes(value)),JSON.stringify(plan));
   assert.ok(plan.length<=8);assert.equal(JSON.stringify(game.balls),before);
+});
+
+test('pooled directional launch/contact/chase glyphs stay bounded, follow arena rails and clear to quiet idle',()=>{
+  const parent=new THREE.Group(),geometry=impactStarGeometry(),fx=new HavocEffects(parent,geometry);
+  fx.setArena(arenas[0]);
+  fx.update(1/60);fx.update(1/60);assert.equal(fx.mesh.visible,false);
+  const ball={value:4,x:0,z:4,radius:.42,vx:0,vz:-10};
+  fx.launch(ball,{dx:0,dz:-1,power:.8});fx.update(.06);
+  assert.equal(fx.mesh.count,5);
+  const point=new THREE.Vector3(),matrix=new THREE.Matrix4();
+  for(let i=0;i<fx.mesh.count;i++){fx.mesh.getMatrixAt(i,matrix);point.setFromMatrixPosition(matrix);assert.ok(point.z>ball.z);}
+  for(let i=0;i<30;i++)fx.impact(ball,0,9,.9,false,true);
+  fx.chase({value:32,x:1,z:0,chain:3});fx.update(.09);
+  assert.ok(fx.mesh.count<=havocCapacity);assert.equal(parent.children.length,1);
+  fx.clear();fx.update(.1);assert.equal(fx.mesh.visible,false);
+  for(const arena of arenas){fx.setArena(arena);fx.chase({value:4096,x:0,z:0,chain:1,ultimate:true});fx.update(.1);assert.ok(fx.mesh.count>0&&fx.mesh.count<=havocCapacity);fx.update(1);assert.equal(fx.mesh.visible,false);}
+  fx.mesh.dispose();fx.mesh.material.dispose();geometry.dispose();
+});
+
+test('tiered splash uses a structured jelly crown and star group with the same bounded particle budget',()=>{
+  const geometry=new THREE.SphereGeometry(1,9,6),star=impactStarGeometry();
+  const small={id:1,value:4,radius:.4,x:0,z:0},big={id:2,value:128,radius:.9,x:0,z:0};
+  const a=createMergeBurst(small,visualReward(4),geometry,star),b=createMergeBurst(big,visualReward(128,false,3),geometry,star);
+  assert.ok(a.particles.filter(p=>p.crown).length>=7);
+  assert.ok(b.particles.filter(p=>p.crown).length>a.particles.filter(p=>p.crown).length);
+  assert.equal(a.meshes.length,2);assert.equal(b.meshes.length,2);
+  updateMergeBurst(b,big,visualReward(128,false,3),.12);
+  assert.ok(b.meshes.every(m=>m.visible));
+  for(const burst of [a,b]){for(const mesh of burst.meshes)mesh.dispose();for(const material of burst.materials)material.dispose();}
+  geometry.dispose();star.dispose();
+});
+
+test('rapid vertical-chain awards preserve the newest center and move or de-emphasize old face-overlapping points',()=>{
+  const award=(chain,x,y,ultimate=false)=>({event:{chain,ultimate},scoreWidth:72,scoreHeight:38,
+    placement:{x,y,minimumY:100,opacity:1}});
+  const first=award(2,195,432),second=award(3,197,412),last=award(4,195,390);
+  layoutMergeAwards([first,second,last],390);
+  assert.deepEqual(last.placement,{x:195,y:390,minimumY:100,opacity:1});
+  assert.ok(first.placement.opacity<1&&second.placement.opacity<1);
+  assert.ok(Math.abs(first.placement.x-last.placement.x)>60 || first.placement.opacity<.26);
+  assert.ok(Math.abs(second.placement.x-last.placement.x)>60 || second.placement.opacity<.26);
+  const ultimate=award(1,195,290,true),small=award(2,195,300);
+  layoutMergeAwards([ultimate,small],390);
+  assert.equal(ultimate.placement.x,195);assert.ok(small.placement.opacity<1);
 });
 
 test('one asynchronous effect warmup compiles genuine variants outside the visible scene and reuses their materials',async()=>{

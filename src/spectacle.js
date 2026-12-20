@@ -14,6 +14,10 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
       energy: { value: 1 },
       poolEnergy: { value: 1 },
       flare: { value: reward.flare },
+      flourish: { value: reward.flourish },
+      graphicReach: { value: reward.reach },
+      graphicStrength: { value: 0 },
+      graphicPhase: { value: 0 },
       seed: { value: event.id * .618 },
       tint: { value: new THREE.Color(evolution(Math.min(event.value, 2048)).color) },
     },
@@ -27,7 +31,7 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
       }`,
     fragmentShader: `
       uniform vec2 center;
-      uniform float waveRadius, bodyRadius, energy, poolEnergy, flare, seed;
+      uniform float waveRadius, bodyRadius, energy, poolEnergy, flare, seed, flourish, graphicReach, graphicStrength, graphicPhase;
       uniform vec3 tint;
       varying vec2 floorPosition;
       float square(float x) { return x * x; }
@@ -43,9 +47,30 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
         float flick = .56 + .44 * sin(theta * 7.0 + seed) * sin(theta * 7.0 + seed);
         float ray = lobe * flick * exp(-abs(edge) / (.17 + flare * .72)) * energy * 1.05;
         float pool = exp(-square(dist / (bodyRadius * 1.7 + .30))) * poolEnergy * .28;
-        float total = bright + halo + echo + ray + pool;
+        float scallop = .06 + .07 * cos(theta * 8.0 + seed);
+        float gelEcho = exp(-square((edge + .26 + scallop) / (.11 + .05*flare))) * energy * (.48 + .85*flourish);
+        // A separate short graphic splash, deliberately broken into irregular
+        // tapered wedges and arcs. The gold leading physical front is untouched.
+        float ease = 1.0-square(1.0-graphicPhase);
+        float outer = bodyRadius + graphicReach*(.22+.85*ease);
+        float graphic = 0.0, swoosh = 0.0;
+        vec3 electric = vec3(0.0);
+        if (graphicPhase < 1.0 && dist > bodyRadius*.82 && dist < outer+.25) {
+          float radial = clamp((dist-bodyRadius)/max(.01,outer-bodyRadius),0.0,1.0);
+          float taper = smoothstep(mix(.62,.95,radial),1.0,cos(theta*7.0+seed+.32*sin(theta*3.0)));
+          float inner = smoothstep(bodyRadius*.90,bodyRadius*1.25,dist);
+          float fade = smoothstep(0.0,.045,graphicPhase)*square(1.0-graphicPhase)*graphicStrength;
+          graphic = taper*inner*(1.0-smoothstep(outer-.20,outer,dist))*fade*1.65;
+          float arcRadius = bodyRadius+graphicReach*(.28+.61*ease);
+          float segments = smoothstep(.18,.72,cos(theta*3.0+seed+graphicPhase*2.7));
+          swoosh = exp(-square((dist-arcRadius)/(.075+.075*flourish)))*segments*fade*1.35;
+          electric = mix(vec3(.33,.018,1.0),vec3(.015,.92,1.0),smoothstep(-.30,.65,sin(theta*3.0+seed)));
+          electric=mix(electric,vec3(1.0,.025,.42),smoothstep(.2,.8,sin(theta*5.0-seed))*.92);
+        }
+        float total = bright + halo + echo + ray + pool + gelEcho + graphic + swoosh;
         vec3 gold = vec3(1.0, .36, .012);
-        vec3 hue = (vec3(1.0, .82, .11) * bright + gold * (halo + echo + ray) + tint * pool) / max(total, .0001);
+        vec3 gel = mix(tint,vec3(1.0),.25);
+        vec3 hue = (vec3(1.0, .88, .30) * bright + gold * (halo + ray) + gel * (echo + gelEcho + pool) + electric*graphic + mix(electric,vec3(.03,1.0,.95),.45)*swoosh) / max(total, .0001);
         gl_FragColor = vec4(hue, min(.94, total));
         #include <colorspace_fragment>
       }`,
@@ -56,6 +81,10 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
   uniforms.waveRadius.value=uniforms.bodyRadius.value=event.radius;
   uniforms.energy.value=uniforms.poolEnergy.value=1;
   uniforms.flare.value=reward.flare;
+  uniforms.flourish.value=reward.flourish;
+  uniforms.graphicReach.value=reward.reach*(event.ultimate?.85:1.13);
+  uniforms.graphicStrength.value=.50+.45*reward.strength+.82*reward.flourish+(event.ultimate?.55:0);
+  uniforms.graphicPhase.value=0;
   uniforms.seed.value=event.id*.618;
   uniforms.tint.value.set(evolution(Math.min(event.value,2048)).color);
   const mesh = new THREE.Mesh(geometry, material);
@@ -73,12 +102,14 @@ export function updateMergeAura(aura, event, reward, age) {
   aura.material.uniforms.waveRadius.value = radius;
   aura.material.uniforms.energy.value = Math.max(0, fade) * (.78 + reward.strength * .22);
   aura.material.uniforms.poolEnergy.value = (1 - p) ** 1.3;
+  aura.material.uniforms.graphicPhase.value = Math.min(1,age/(.38+.16*reward.strength+.12*reward.flourish));
   aura.visible = fade > 0 || p < 1;
 }
 
 const dummy = new THREE.Object3D();
 const tint = new THREE.Color();
 const white = new THREE.Color('#fff4b1');
+const gelLight = new THREE.Color();
 
 function variation(seed, index, channel) {
   let value = Math.imul(seed + index * 97 + channel * 811, 0x45d9f3b);
@@ -101,17 +132,25 @@ export function createMergeBurst(event, reward, jellyGeometry, sparkGeometry, re
     new THREE.InstancedMesh(sparkGeometry, materials[1], sparkCount)];
   for (const mesh of meshes) { mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); }
   const particles = [];
+  const crownCount=Math.min(jellyCount,8+Math.round(4*reward.strength+2*reward.flourish));
+  const entry=evolution(Math.min(event.value,2048));
+  gelLight.set(entry.light);
   for (let group = 0; group < 2; group++) {
     const count = group ? sparkCount : jellyCount;
     for (let i = 0; i < count; i++) {
       const n = particles.length, random = channel => variation(event.id, n, channel);
-      const angle = i / count * Math.PI * 2 + event.id * .73 + (random(1) - .5) * .46;
-      const size = THREE.MathUtils.clamp(event.radius * (.16 + random(2) * .18), .043, .22);
-      const particle = { group, index: i, angle, size: group ? size * .72 : size,
-        reach: reward.reach * (.55 + random(3) * .48), bend: (random(4) - .5) * 1.35,
-        lift: .35 + random(5) * .84, delay: random(6) * .086, lifetime: .70 + random(7) * .30 };
+      const crown=group===0&&i<crownCount;
+      const division=group?i/count:crown?i/crownCount:(i-crownCount)/Math.max(1,count-crownCount);
+      const angle = division * Math.PI * 2 + event.id * .73 + (random(1) - .5) * (crown?.20:.46);
+      const size = THREE.MathUtils.clamp(event.radius * (.19 + random(2) * .18), .065, .23);
+      const particle = { group, crown, index: i, angle, size: group ? size * .90 : size,
+        reach: reward.reach * (crown?.49+random(3)*.33:.62+random(3)*.48), bend: (random(4) - .5) * (crown?.5:1.35),
+        lift: crown?.55+random(5)*.62:.30+random(5)*.80, delay: crown?random(6)*.035:random(6)*.10, lifetime: .70 + random(7) * .30 };
       particles.push(particle);
-      tint.set(group ? '#ffc03f' : evolution(Math.min(event.value, 2048)).color).lerp(white, group ? .35 + random(8) * .58 : random(8) * .45);
+      const ultimateColor=['#ffda40','#8effd3','#ff80e3'][i%3];
+      tint.set(group ? (event.ultimate?ultimateColor:i%2?entry.light:'#ffce42') : entry.color)
+        .lerp(white, group ? .12 + random(8) * .44 : crown?.12+random(8)*.16:random(8)*.32);
+      if(crown)tint.lerp(gelLight,.34);
       meshes[group].setColorAt(i, tint);
     }
   }
@@ -120,7 +159,7 @@ export function createMergeBurst(event, reward, jellyGeometry, sparkGeometry, re
 
 export function updateMergeBurst(burst, event, reward, age) {
   for (const particle of burst.particles) {
-    const { group, index, angle, size, reach, bend, lift, delay, lifetime } = particle;
+    const { group, crown, index, angle, size, reach, bend, lift, delay, lifetime } = particle;
     const t = THREE.MathUtils.clamp((age - delay) / (reward.burstDuration * lifetime), 0, 1);
     const visible = age >= delay && t < 1;
     const eased = 1 - (1 - t) ** 2;
@@ -131,8 +170,19 @@ export function updateMergeBurst(burst, event, reward, age) {
     const floorY = .055 + event.radius * .27 * (1 - t);
     dummy.position.set(x, floorY + Math.sin(t * Math.PI) * lift * (.77 + reward.strength * .58), z);
     const scale = visible && Math.abs(x) < config.halfWidth && Math.abs(z) < config.halfLength ? size * (1 - .78 * t ** 2) : 0;
-    dummy.rotation.set(group ? .15 : .25, -direction, group ? .08 + t * .6 : .12 * Math.sin(direction));
-    dummy.scale.set(scale * (group ? 3.2 : 1.65 + .5 * (1 - t)), scale * (group ? .62 : .78), scale * .82);
+    if(group) {
+      // Flat, unmistakable comic-book star/streak silhouettes instead of
+      // generic needles, carried out from the actual impact.
+      dummy.rotation.set(-Math.PI/2,0,-direction);
+      dummy.scale.set(scale*(1.9+1.3*(1-t)),scale*(.95+.25*Math.sin(t*Math.PI)),1);
+    } else if(crown) {
+      // The first lobes rise together as a broken glossy jelly splash crown.
+      dummy.rotation.set(0,-direction,-.42-t*.35);
+      dummy.scale.set(scale*1.25,scale*(1.35+2.85*Math.sin(Math.PI*t)),scale*1.04);
+    } else {
+      dummy.rotation.set(.25,-direction,.12*Math.sin(direction));
+      dummy.scale.set(scale*(1.65+.5*(1-t)),scale*.80,scale*.88);
+    }
     dummy.updateMatrix();
     burst.meshes[group].setMatrixAt(index, dummy.matrix);
   }

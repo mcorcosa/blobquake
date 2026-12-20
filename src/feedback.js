@@ -21,3 +21,33 @@ export function visualReward(value, ultimate = false, chain = 1) {
     flare: .42 + .4 * strength + .16 * flourish,
   };
 }
+
+// Position the newest awards first. Older nearby chain amounts can slide to
+// the side and soften, leaving room for the new score and its creature below.
+export function layoutMergeAwards(effects,width) {
+  for(let i=effects.length-1;i>=0;i--) {
+    const item=effects[i],p=item.placement;
+    if(item.event.ultimate)continue;
+    for(let j=effects.length-1;j>=0;j--) {
+      const newer=effects[j];
+      if(i===j || j<i&&!newer.event.ultimate)continue;
+      const q=newer.placement;
+      const gapX=(item.scoreWidth+newer.scoreWidth)*.55+7;
+      const gapY=(item.scoreHeight+newer.scoreHeight)*.55+6;
+      const dx=p.x-q.x,dy=p.y-q.y;
+      const faceRisk=newer.event.chain>1&&dy>=0&&dy<gapY+36;
+      if(Math.abs(dx)>=gapX||Math.abs(dy)>=gapY&&!faceRisk)continue;
+      const margin=item.scoreWidth/2+6,left=q.x-gapX,right=q.x+gapX;
+      const preferred=dx<=0?left:right,opposite=dx<=0?right:left;
+      const preferredFits=preferred>=margin&&preferred<=width-margin;
+      const oppositeFits=opposite>=margin&&opposite<=width-margin;
+      if(preferredFits||oppositeFits) {
+        p.x=preferredFits?preferred:opposite;
+        p.opacity*=.70;
+      } else {
+        p.y=Math.max(p.minimumY,q.y-gapY);
+        p.opacity*=.24;
+      }
+    }
+  }
+}

@@ -54,12 +54,20 @@ export class MergeAudio {
     this.lastMergePitch = 0;
   }
 
-  playImpact(strength) {
+  playLaunch(power) {
+    if (this.muted || this.context?.state !== 'running' || power <= 0) return;
+    const now=this.context.currentTime;
+    this.tone('triangle',180+power*130,390+power*240,now+.004,.10,.045+power*.035);
+    this.tone('sine',115+power*60,55,now+.008,.12,.028+power*.035);
+  }
+
+  playImpact(strength, bank = false) {
     if (this.muted || this.context?.state !== 'running' || strength <= 0) return;
     const now = this.context.currentTime;
     if (now < this.nextImpact || now + .025 < this.nextStart) return;
     this.nextImpact = now + .095;
-    this.tone('sine', 155 + strength * 100, 67, now + .004, .105, .025 + strength * .045);
+    this.tone('triangle', 155 + strength * 100, 59, now + .004, .11, .035 + strength * .052);
+    this.tone('sine',bank?640+strength*190:275+strength*165,bank?290:115,now+.012,.075,.020+strength*.027);
   }
 
   playMerges(events) {
@@ -73,6 +81,7 @@ export class MergeAudio {
       if (ultimate) {
         this.tone('triangle', 116, 40, start, .48, .16);
         this.tone('sine', 185, 56, start + .02, .42, .11);
+        this.tone('triangle', 250, 85, start + .012, .21, .075);
         this.tone('triangle', 440 * rise, 660 * rise, start + .05, .26, .065);
         this.tone('sine', 660 * rise, 880 * rise, start + .11, .33, .055);
         this.tone('sine', 880 * rise, 1320 * rise, start + .20, .38, .04);
@@ -92,6 +101,11 @@ export class MergeAudio {
       }
       if (strength >= 0.8) {
         this.tone('sine', pitch * 2, pitch * 2, start + 0.045, 0.22, 0.035);
+      }
+      if(chain>=2&&chain<=4) {
+        // A short second/third/fourth accent makes the crescendo distinct
+        // without adding a new voice to every later simultaneous merge.
+        this.tone('triangle',pitch*(chain===2?1.26:1.50),pitch*(chain===2?1.5:2),start+.020,.13,.025+chain*.004);
       }
       // Short stagger lets each merge in a chain resolve as a distinct chime.
       this.nextStart = start + .065 + .025 * strength;
