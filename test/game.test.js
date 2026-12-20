@@ -10,6 +10,66 @@ function settle(game) {
   assert.notEqual(game.phase, 'moving', 'all motion must settle within 20 simulated seconds');
 }
 
+const previousFeel={...config,mergeFollowThrough:0,mergeCutAngle:0,ordinaryWaveReachBoost:0,ordinaryWaveKickBoost:0};
+
+function feelShot(positions,aim,settings=config,reverse=false) {
+  const game=new PoolGame({settings,random:()=>0});
+  game.balls=positions.map(([value,x,z])=>game.createBall(value,x,z));
+  game.currentId=game.balls[0].id;
+  game.highest=Math.max(...game.balls.map(b=>b.value));
+  game.nextValue=2;
+  if(reverse) game.balls.reverse();
+  assert.ok(game.shoot(...aim));
+  let first;
+  for(let i=0;i<2400&&game.phase==='moving';i++){
+    game.step();
+    if(!first&&game.mergeEvents.length) first={...game.balls.find(b=>b.id===game.mergeEvents[0].id)};
+  }
+  assert.equal(game.phase,'ready');
+  return {game,first};
+}
+
+test('bounded follow-through opens actual secondary merges on matched direct and bank shots while soft placements remain local',()=>{
+  const direct=[[2,0,4.98],[2,0,2.1],[4,-.8,-3.25]],bank=[[2,0,4.98],[2,1.65,.3],[4,-2,-3.4]];
+  for(const [positions,aim] of [[direct,[0,-1,.68]],[bank,[1,-1,.85]]]){
+    const before=feelShot(positions,aim,previousFeel),after=feelShot(positions,aim);
+    assert.deepEqual(before.game.mergeEvents.map(e=>e.value),[4]);
+    assert.deepEqual(after.game.mergeEvents.map(e=>e.value),[4,8]);
+    assert.equal(after.game.score,12);
+    assert.ok(Math.hypot(after.first.vx,after.first.vz)-Math.hypot(before.first.vx,before.first.vz)<=config.mergeFollowThroughCap+1e-8);
+  }
+  const soft=[[2,0,4.98],[2,0,3.55]],aim=[0,-1,.12];
+  const before=feelShot(soft,aim,previousFeel),after=feelShot(soft,aim);
+  assert.equal(before.game.score,4);assert.equal(after.game.score,4);
+  assert.ok(Math.abs(before.game.balls[0].z-after.game.balls[0].z)<.12);
+});
+
+test('firm cut biases toward the actual target side without adding speed; mirrored and reversed arrays stay symmetric',()=>{
+  for(const power of [.58,.86]){
+    const aim=[0,-1,power],right=[[2,0,4.98],[2,.54,2.4]],left=[[2,0,4.98],[2,-.54,2.4]];
+    const result=feelShot(right,aim),mirror=feelShot(left,aim),reverse=feelShot(right,aim,config,true);
+    const straightVelocity=feelShot(right,aim,{...config,mergeCutAngle:0}).first;
+    assert.ok(result.first.vx>.25);
+    assert.ok(Math.abs(result.first.vx+mirror.first.vx)<1e-9);
+    assert.ok(Math.abs(result.first.vz-mirror.first.vz)<1e-9);
+    assert.ok(Math.abs(result.first.vx-reverse.first.vx)<1e-9);
+    assert.ok(Math.abs(Math.hypot(result.first.vx,result.first.vz)-Math.hypot(straightVelocity.vx,straightVelocity.vz))<1e-9);
+  }
+  const straight=feelShot([[2,0,4.98],[2,0,2.4]],[0,-1,.86]);assert.equal(straight.first.vx,0);
+  const game=new PoolGame();game.balls=[game.createBall(2,-.35,0,3,0),game.createBall(2,.35,0,-3,0)];
+  game.resolveContacts();assert.equal(game.balls.length,1);assert.equal(game.balls[0].vx,0);assert.equal(game.balls[0].vz,0);
+});
+
+test('modest ordinary wave reach and impulse propagate a real secondary merge',()=>{
+  const positions=[[16,0,4.98],[16,0,2.4],[2,1.658,3.908],[2,3.037,4.679]],aim=[0,-1,.48];
+  const before=feelShot(positions,aim,previousFeel),after=feelShot(positions,aim);
+  assert.deepEqual(before.game.mergeEvents.map(e=>e.value),[32]);
+  assert.deepEqual(after.game.mergeEvents.map(e=>e.value),[32,4]);
+  assert.equal(after.game.score,36);
+  assert.equal(after.game.mergeEvents[0].shockwave.pushed,1);
+  assert.ok(after.game.mergeEvents[0].shockwave.reach>before.game.mergeEvents[0].shockwave.reach);
+});
+
 test('a fresh game loads a 2 at the center of the shooting circle and previews an accurate next 2', () => {
   const game = new PoolGame();
   assert.equal(game.phase, 'ready');

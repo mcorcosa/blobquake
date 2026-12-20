@@ -107,7 +107,7 @@ export class PlayerProgression {
       if(table==='pinball') this.max('pinballHits',event.bumpers);
       if(table==='infinity') this.max('infinityScore',event.score);
     }
-    if(event.type==='wave-start' || event.type==='merge' && event.wave) {
+    if(event.type==='merge' && event.wave) {
       this.gain('waves'); this.run.waves++; this.max('shotWaves',event.shotWaves);
       if(event.power<.1) this.max('gentleWave',1);
       if(event.panicWave) this.max('panicWave',1);

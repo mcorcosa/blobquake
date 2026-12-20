@@ -16,20 +16,18 @@
   <body>
     <main class="game">
       <header class="hud">
+        <h1><img src="/src/blobquake-squish.png" width="374" height="467" alt="Blobquake"></h1>
         <div class="score-card">
-          <h1><span>Blob</span><em>quake</em></h1>
-          <div class="score-row">
-            <span class="score-label">SCORE<output id="style-multiplier" aria-label="Style multiplier">×1.0</output></span>
-            <output id="score" aria-label="Score">0</output>
-          </div>
+          <span class="score-label">SCORE<output id="style-multiplier" aria-label="Style multiplier">×1.0</output></span>
+          <output id="score" aria-label="Score">0</output>
+          <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Mute merge sounds" aria-pressed="false">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 9h4l5-4v14l-5-4H4z"/>
+              <path class="sound-waves" d="M16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>
+              <path class="sound-slash" d="m3 3 18 18"/>
+            </svg>
+          </button>
         </div>
-        <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Mute merge sounds" aria-pressed="false">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 9h4l5-4v14l-5-4H4z"/>
-            <path class="sound-waves" d="M16 9a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/>
-            <path class="sound-slash" d="m3 3 18 18"/>
-          </svg>
-        </button>
         <div class="next-card">
           <canvas id="next-ball" class="next-ball" role="img" aria-label="Next creature"></canvas>
           <div class="next-label">NEXT</div>

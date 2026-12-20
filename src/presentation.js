@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { config, fullCharge } from './game.js';
+import { config, radiusFor } from './game.js';
 import { createStyleGauge } from './style-gauge.js';
+import { fitTwinElbows } from './twin-elbows.js';
+import { createWildTransfer } from './wild-transfer.js';
 import { visualReward } from './feedback.js';
-import { evolution } from './roster.js';
-import { createBlobMesh, disposeBlobMesh, updateBlobFace, uprightOrientation, blobLighting, likelyBlobSkins, prepareBlobSkin } from './blobs.js';
-import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, updateJellyMotion } from './jelly-motion.js';
+import { evolution, maxEvolution } from './roster.js';
+import { createBlobMesh, disposeBlobMesh, updateBlobFace, uprightOrientation, blobLighting, likelyBlobSkins, prepareBlobSkin, availableBlobPreparationStage } from './blobs.js';
+import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, registerMergeRecoil, updateJellyMotion } from './jelly-motion.js';
 import { updateGelUniforms } from './gel-deform.js';
 import { predictShot, sampleAimPath, aimDotLimit } from './aim-prediction.js';
 import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from './spectacle.js';
 import { getArena, fitsArena } from './arenas.js';
+import { GroundBlobEffects } from './ground-blobs.js';
 
 const tableStyle = Object.freeze({
   surround: .64,
@@ -17,7 +20,6 @@ const tableStyle = Object.freeze({
   fov: 27,
   apronBottom: -.90,
   railTop: .31,
-  viewMargin: 0.97,
 });
 
 const tableWidth = config.halfWidth * 2;
@@ -45,49 +47,106 @@ const tableShell = [
   ]),
 ];
 
-let outlinePoints;
+const outlinePoints = new Map();
+const railProfile = [[0,.01],[0,.15],[.035,.25],[.10,.30],[.19,.29],[.25,.23],[.28,.13],[.28,-.05]];
+const rimProfile = [[.238,.22],[.265,.17],[.287,.03],[.288,-.02]];
+const shellOptions = {depth:.64,bevelEnabled:true,bevelThickness:.13,bevelSize:.28,bevelSegments:3,steps:1};
+
 export function tableOutlinePoints(arena = getArena('classic')) {
-  if(arena.id!=='classic') return arena.outline.flatMap(({x,z})=>[-.90,.32].flatMap(y=>[
-    new THREE.Vector3(x-.35,y,z-.35),new THREE.Vector3(x-.35,y,z+.35),
-    new THREE.Vector3(x+.35,y,z-.35),new THREE.Vector3(x+.35,y,z+.35),
-  ]));
-  if (!outlinePoints) {
-    outlinePoints = tableShell.flatMap(([width, height, depth, corner, , x, y, z]) => {
-      const geometry = new RoundedBoxGeometry(width, height, depth, 3, corner);
-      const positions = geometry.attributes.position;
-      const points = Array.from({ length: positions.count }, (_, i) =>
-        new THREE.Vector3(positions.getX(i) + x, positions.getY(i) + y, positions.getZ(i) + z));
+  if (!outlinePoints.has(arena.id)) {
+    const points = [], seen = new Set();
+    const add = (geometry, transform) => {
+      const vertices = geometry.attributes.position;
+      for (let i=0; i<vertices.count; i++) {
+        const p = transform(vertices.getX(i), vertices.getY(i), vertices.getZ(i));
+        const key = p.toArray().map(n=>n.toFixed(5)).join(',');
+        if (!seen.has(key)) { seen.add(key); points.push(p); }
+      }
       geometry.dispose();
-      return points;
-    });
+    };
+    if (arena.id === 'classic') {
+      for (const [w,h,d,corner,,x,y,z] of tableShell) {
+        add(new RoundedBoxGeometry(w,h,d,3,corner),(a,b,c)=>new THREE.Vector3(a+x,b+y,c+z));
+      }
+    } else {
+      add(new THREE.ExtrudeGeometry(outlineShape(arena),shellOptions),(x,y,z)=>new THREE.Vector3(x,z-.78,-y));
+      for (const profile of [railProfile,rimProfile]) add(shapedRail(arena,profile),(x,y,z)=>new THREE.Vector3(x,y,z));
+    }
+    outlinePoints.set(arena.id, points);
   }
-  return outlinePoints;
+  return outlinePoints.get(arena.id);
 }
 
-export function fitPoolCamera(camera, width, height, arena) {
-  camera.fov = tableStyle.fov;
-  camera.aspect = width / height;
-  const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+// The gauge occupies part of the far-end clearance and scales with the rail.
+export function gaugeAnchor(arena = getArena('classic')) {
+  const z = Math.min(...arena.outline.map(p=>p.z)) - .28;
+  return new THREE.Vector3(outerWidth/2, tableStyle.railTop, z);
+}
+
+// Reserve far-rail headroom in proportion to its projected width. The live
+// elbow assembly uses its own rail anchors and scales to the available space.
+const gaugeClearance = arena => arena.id==='classic' ? .134 : .119;
+
+export function fitPoolCamera(camera, width, height, arena = getArena('classic')) {
+  const tangent = Math.tan(THREE.MathUtils.degToRad(tableStyle.fov/2));
   const horizontalMargin = 1 - 2 * Math.min(2.5, width * .02) / width;
+  const xLimit = tangent * width / height * horizontalMargin;
+  const yLimit = tangent * (1 - 2 * Math.min(2.5, height * .02) / height);
   const c = Math.cos(tableStyle.tilt), s = Math.sin(tableStyle.tilt);
-  const cameraTarget = new THREE.Vector3(0, -.28, .36);
-  const cameraDirection = new THREE.Vector3(0, c, s);
-  const cameraUp = new THREE.Vector3(0, s, -c);
-  const cameraRight = new THREE.Vector3().crossVectors(cameraUp, cameraDirection);
-  let distance = 0;
-  // Fit the real rounded shell rather than the unused corners of an oversized box.
-  const offset = new THREE.Vector3();
-  for (const point of tableOutlinePoints(arena)) {
-    offset.copy(point).sub(cameraTarget);
-    const depth = offset.dot(cameraDirection);
-    const horizontal = Math.abs(offset.dot(cameraRight)) / (tangent * camera.aspect * horizontalMargin);
-    const vertical = Math.abs(offset.dot(cameraUp)) / (tangent * tableStyle.viewMargin);
-    distance = Math.max(distance, depth + Math.max(horizontal, vertical));
+  let horizontal = 0, upper = -Infinity, lower = Infinity;
+  for (const {x,y,z} of tableOutlinePoints(arena)) {
+    const depth = y*c+z*s;
+    const vertical = y*s-z*c;
+    horizontal = Math.max(horizontal, depth+Math.abs(x)/xLimit);
+    upper = Math.max(upper, vertical+yLimit*depth);
+    lower = Math.min(lower, vertical-yLimit*depth);
   }
-  camera.position.copy(cameraTarget).addScaledVector(cameraDirection, distance);
-  camera.lookAt(cameraTarget);
+  const gauge = gaugeAnchor(arena);
+  const gaugeHeight = 2*gauge.x*gaugeClearance(arena);
+  upper = Math.max(upper, gauge.y*s-gauge.z*c+gaugeHeight+yLimit*(gauge.y*c+gauge.z*s));
+  // Reserve the largest grounded body at the far rim as well as the shell.
+  const radius = radiusFor(maxEvolution);
+  const farCenter = gauge.z+.28+radius;
+  const blobUpper = radius*s-farCenter*c+yLimit*(radius*c+farCenter*s)
+    + radius*1.12*Math.hypot(1,yLimit);
+  upper = Math.max(upper,blobUpper);
+  const distance = Math.max(horizontal, (upper-lower)/(2*yLimit));
+  const shift = (upper+lower)/2;
+  camera.fov=tableStyle.fov;
+  camera.zoom=1;
+  camera.aspect=width/height;
+  const target=new THREE.Vector3(0,s*shift,-c*shift);
+  camera.position.copy(target).addScaledVector(new THREE.Vector3(0,c,s),distance);
+  camera.lookAt(target);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
+}
+
+export function fitPitchedZoom(camera,width,height,arena,arenaMatrix) {
+  // Keep the original camera pose. Only widen the framing if a pitched shell
+  // vertex would otherwise cross the normal screen margin.
+  camera.zoom=1;
+  camera.updateProjectionMatrix();
+  const clip=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(arenaMatrix);
+  const point=new THREE.Vector3();
+  let x=0,y=0;
+  for (const vertex of tableOutlinePoints(arena)) {
+    point.copy(vertex).applyMatrix4(clip);
+    x=Math.max(x,Math.abs(point.x));
+    y=Math.max(y,Math.abs(point.y));
+  }
+  // The far end can lift the projected upper silhouette of a large jelly
+  // above the rail, especially on the narrow, rounded arenas.
+  const radius=radiusFor(maxEvolution);
+  const farZ=Math.min(...arena.outline.map(p=>p.z))+radius;
+  for(let i=0;i<32;i++) {
+    const theta=i*Math.PI/16;
+    point.set(0,radius+radius*1.12*Math.cos(theta),farZ+radius*1.12*Math.sin(theta)).applyMatrix4(clip);
+    y=Math.max(y,Math.abs(point.y));
+  }
+  camera.zoom=Math.min(1,(1-2*Math.min(2.5,width*.02)/width)/Math.max(x,1e-8),
+    (1-2*Math.min(2.5,height*.02)/height)/Math.max(y,1e-8));
+  camera.updateProjectionMatrix();
 }
 
 const rollAxis = new THREE.Vector3();
@@ -264,6 +323,9 @@ export class PoolView {
   constructor(host, arena = getArena('classic')) {
     this.host = host;
     this.scene = new THREE.Scene();
+    this.arenaRoot = new THREE.Group();
+    this.scene.add(this.arenaRoot);
+    this.tablePitch = 0;
     this.camera = new THREE.PerspectiveCamera(tableStyle.fov, 1, 0.1, 120);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -280,7 +342,9 @@ export class PoolView {
     this.canvas = this.renderer.domElement;
     this.canvas.setAttribute('aria-label', 'Drag backward to aim and release to shoot');
     host.append(this.canvas);
-    this.drawGauge = createStyleGauge(host);
+    this.gauge = createStyleGauge(host);
+    this.gaugeNode = host.querySelector('.style-gauge');
+    this.transfer = createWildTransfer(host);
     this.styleTime = 0;
 
     this.plane = new THREE.PlaneGeometry(1, 1);
@@ -294,11 +358,13 @@ export class PoolView {
       new THREE.Plane(new THREE.Vector3(0, 0, 1), config.halfLength),
       new THREE.Plane(new THREE.Vector3(0, 0, -1), config.halfLength),
     ];
+    this.levelArenaClip = this.arenaClip.map(plane => plane.clone());
     this.shadowMaterial = new THREE.MeshBasicMaterial({
       map: radialTexture(), transparent: true, depthWrite: false,
     });
     this.causticMap = causticTexture();
     this.blobGlowMap = blobGlowTexture();
+    this.groundBlobs=new GroundBlobEffects(this.arenaRoot,this.plane,this.shadowMaterial,this.blobGlowMap,this.arenaClip);
     this.styleAura = [this.plane, this.ultimateRingGeometry, this.effectRingGeometry].map((geometry, index) => {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
         map: index === 0 ? this.causticMap : null, color: index === 1 ? '#f6ffb5' : '#caff27',
@@ -307,7 +373,7 @@ export class PoolView {
       }));
       mesh.rotation.x = -Math.PI / 2;
       mesh.visible = false;
-      this.scene.add(mesh);
+      this.arenaRoot.add(mesh);
       return mesh;
     });
     this.ballMeshes = new Map();
@@ -330,7 +396,7 @@ export class PoolView {
       }));
       mesh.rotation.x = -Math.PI / 2;
       mesh.visible = false;
-      this.scene.add(mesh);
+      this.arenaRoot.add(mesh);
       return { mesh, age: 1 };
     });
     this.chainFlourish = document.createElement('div');
@@ -339,7 +405,7 @@ export class PoolView {
     this.chainFlourish.hidden = true;
     this.host.append(this.chainFlourish);
     this.chainAge = 0;
-    this.jellyEffects = new JellyEffects(this.scene);
+    this.jellyEffects = new JellyEffects(this.arenaRoot);
     this.feltTexture=floorTexture();
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -378,19 +444,19 @@ export class PoolView {
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.set(0, tableStyle.apronBottom - 0.12, 0.35);
     shadow.scale.set(outerWidth * 1.35, outerLength * 1.2, 1);
-    this.scene.add(shadow);
+    this.arenaRoot.add(shadow);
 
     // A thick molded apron, inset front panel and layered lip give the table depth.
-    for (const spec of tableShell) box(this.scene, ...spec);
+    for (const spec of tableShell) box(this.arenaRoot, ...spec);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length),
       new THREE.MeshBasicMaterial({ map: this.feltTexture }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.011;
-    this.scene.add(floor);
+    this.arenaRoot.add(floor);
 
     for (const sign of [-1, 1]) {
-      box(this.scene, .16, .28, length, .065, '#7540f5', sign * (halfWidth + .08), .12, 0);
-      box(this.scene, width + .26, .28, .16, .065, '#7540f5', 0, .12, sign * (halfLength + .08));
+      box(this.arenaRoot, .16, .28, length, .065, '#7540f5', sign * (halfWidth + .08), .12, 0);
+      box(this.arenaRoot, width + .26, .28, .16, .065, '#7540f5', 0, .12, sign * (halfLength + .08));
     }
 
     const inlayGeometry = new THREE.BoxGeometry(.09, .018, .028);
@@ -399,7 +465,7 @@ export class PoolView {
       for (const z of [-4.8, -2.4, 0, 2.4, 4.8]) {
         const mark = new THREE.Mesh(inlayGeometry, inlayMaterial);
         mark.position.set(sign * (halfWidth + .24), tableStyle.railTop + .009, z);
-        this.scene.add(mark);
+        this.arenaRoot.add(mark);
       }
     }
     const bulb = new THREE.SphereGeometry(.067, 12, 8);
@@ -407,23 +473,26 @@ export class PoolView {
     for (const x of [-.26, 0, .26]) {
       const led = new THREE.Mesh(bulb, bulbMaterial);
       led.position.set(x, -.23, outerLength / 2 + .14);
-      this.scene.add(led);
+      this.arenaRoot.add(led);
     }
   }
 
   setTable(arena) {
     if(this.arena?.id===arena.id) return;
+    this.setTablePitch(0);
+    this.transfer.clear();
     for(const mesh of this.tableMeshes??[]) {
-      this.scene.remove(mesh);
+      this.arenaRoot.remove(mesh);
       if(mesh.geometry!==this.plane) mesh.geometry?.dispose();
       if(mesh.material!==this.shadowMaterial) mesh.material?.dispose();
     }
     this.arena=arena;
-    const before=new Set(this.scene.children);
+    const before=new Set(this.arenaRoot.children);
     if(arena.id==='classic') this.addTable(); else this.addShapedTable(arena);
-    this.tableMeshes=this.scene.children.filter(mesh=>!before.has(mesh));
+    this.tableMeshes=this.arenaRoot.children.filter(mesh=>!before.has(mesh));
     const shaped=arena.id!=='classic';
     this.host.classList.toggle('shaped-table',shaped);
+    this.groundBlobs.setShaped(shaped);
     for(const material of [this.jellyEffects.trailMesh.material,this.zoneFill.material,this.zoneHalo.material,this.zoneOutline.material,
       ...this.impactPuffs.map(p=>p.mesh.material), ...this.styleAura.map(mesh=>mesh.material)]) maskGround(material,shaped);
     this.aimCache=null;
@@ -433,21 +502,21 @@ export class PoolView {
 
   addShapedTable(arena) {
     const shape=outlineShape(arena);
-    const shell=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.64,bevelEnabled:true,bevelThickness:.13,bevelSize:.28,bevelSegments:3,steps:1}),
+    const shell=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,shellOptions),
       new THREE.MeshPhysicalMaterial({color:'#42194d',roughness:.36,metalness:.10,clearcoat:.6}));
-    shell.rotation.x=-Math.PI/2;shell.position.y=-.78;this.scene.add(shell);
+    shell.rotation.x=-Math.PI/2;shell.position.y=-.78;this.arenaRoot.add(shell);
     const floorGeometry=new THREE.ShapeGeometry(shape);
     const positions=floorGeometry.attributes.position,uv=floorGeometry.attributes.uv;
     for(let i=0;i<positions.count;i++) uv.setXY(i,positions.getX(i)/7.6+.5,positions.getY(i)/13.2+.5);
     const floor=new THREE.Mesh(floorGeometry,new THREE.MeshBasicMaterial({map:this.feltTexture,stencilWrite:true,stencilRef:1,
       stencilFunc:THREE.AlwaysStencilFunc,stencilZPass:THREE.ReplaceStencilOp}));
-    floor.rotation.x=-Math.PI/2;floor.position.y=.011;floor.renderOrder=-2;this.scene.add(floor);
-    const rail=new THREE.Mesh(shapedRail(arena,[[0,.01],[0,.15],[.035,.25],[.10,.30],[.19,.29],[.25,.23],[.28,.13],[.28,-.05]]),
+    floor.rotation.x=-Math.PI/2;floor.position.y=.011;floor.renderOrder=-2;this.arenaRoot.add(floor);
+    const rail=new THREE.Mesh(shapedRail(arena,railProfile),
       new THREE.MeshPhysicalMaterial({color:'#7540f5',roughness:.25,metalness:.08,clearcoat:.9,clearcoatRoughness:.17,side:THREE.DoubleSide}));
-    this.scene.add(rail);
-    const rim=new THREE.Mesh(shapedRail(arena,[[.238,.22],[.265,.17],[.287,.03],[.288,-.02]]),
+    this.arenaRoot.add(rail);
+    const rim=new THREE.Mesh(shapedRail(arena,rimProfile),
       new THREE.MeshStandardMaterial({color:'#491665',roughness:.36,side:THREE.DoubleSide}));
-    this.scene.add(rim);
+    this.arenaRoot.add(rim);
     const axisIntersections=(axis,other)=>arena.segments.flatMap(edge=>{
       const {a,b}=edge,delta=b[axis]-a[axis];
       if(Math.abs(delta)<1e-8||a[axis]*b[axis]>0) return [];
@@ -456,7 +525,7 @@ export class PoolView {
     const vertical=axisIntersections('x','z'),horizontal=axisIntersections('z','x');
     for(const p of [vertical[0],vertical.at(-1),horizontal[0],horizontal.at(-1)]) {
       const marker=new THREE.Mesh(new THREE.BoxGeometry(.14,.07,.14),new THREE.MeshStandardMaterial({color:'#d6fa4a',metalness:.18,roughness:.27}));
-      marker.position.set(p.x-p.edge.nx*.15,.30,p.z-p.edge.nz*.15);marker.rotation.y=Math.PI/4;this.scene.add(marker);
+      marker.position.set(p.x-p.edge.nx*.15,.30,p.z-p.edge.nz*.15);marker.rotation.y=Math.PI/4;this.arenaRoot.add(marker);
     }
     for(const o of arena.obstacles) this.addObstacle(o);
   }
@@ -465,20 +534,20 @@ export class PoolView {
     const crater=o.kind==='crater';
     const make=(radius,height,y,color,emissive=0x000000)=>{
       const mesh=new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,height,48),new THREE.MeshPhysicalMaterial({color,emissive,roughness:.26,clearcoat:.8}));
-      mesh.position.set(o.x,y,o.z);this.scene.add(mesh);return mesh;
+      mesh.position.set(o.x,y,o.z);this.arenaRoot.add(mesh);return mesh;
     };
     make(o.radius,.32,.16,'#482164');
     const top=make(o.radius*.91,.15,.365,crater?'#a9350b':'#d6fa4a',crater?'#80310b':'#314407');
     if(crater) {
       const rim=new THREE.Mesh(new THREE.TorusGeometry(o.radius*.85,o.radius*.13,12,56),new THREE.MeshPhysicalMaterial({color:'#8a46db',clearcoat:1,roughness:.25}));
-      rim.rotation.x=Math.PI/2;rim.position.set(o.x,.43,o.z);this.scene.add(rim);
+      rim.rotation.x=Math.PI/2;rim.position.set(o.x,.43,o.z);this.arenaRoot.add(rim);
       this.lavaMap??=lavaTexture();
       const lava=new THREE.Mesh(new THREE.CircleGeometry(o.radius*.75,48),new THREE.MeshBasicMaterial({map:this.lavaMap}));
-      lava.rotation.x=-Math.PI/2;lava.position.set(o.x,.448,o.z);this.scene.add(lava);
+      lava.rotation.x=-Math.PI/2;lava.position.set(o.x,.448,o.z);this.arenaRoot.add(lava);
     } else {
       top.scale.y=1.05;
       const cap=new THREE.Mesh(new THREE.SphereGeometry(o.radius*.91,32,12,0,Math.PI*2,0,Math.PI/2),new THREE.MeshPhysicalMaterial({color:'#d6fa4a',roughness:.19,clearcoat:1,emissive:'#293604'}));
-      cap.scale.y=.25;cap.position.set(o.x,.44,o.z);this.scene.add(cap);
+      cap.scale.y=.25;cap.position.set(o.x,.44,o.z);this.arenaRoot.add(cap);
     }
   }
 
@@ -498,7 +567,7 @@ export class PoolView {
     }
     this.zonePulseAge = 0;
     this.zoneWarning = false;
-    this.scene.add(this.protectedZone);
+    this.arenaRoot.add(this.protectedZone);
 
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.9, 1, 48),
@@ -507,7 +576,7 @@ export class PoolView {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = .038;
     this.spawnRing = ring;
-    this.scene.add(ring);
+    this.arenaRoot.add(ring);
 
     this.blockedMarker = new THREE.Group();
     const blockedStyle = { color: '#ff5e63', transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide };
@@ -524,7 +593,7 @@ export class PoolView {
     outline.renderOrder = 9;
     this.blockedMarker.add(footprint, outline);
     this.blockedMarker.visible = false;
-    this.scene.add(this.blockedMarker);
+    this.arenaRoot.add(this.blockedMarker);
 
     const geometry = new THREE.SphereGeometry(0.057, 10, 8);
     this.aimDots = Array.from({ length: aimDotLimit }, () => {
@@ -533,7 +602,7 @@ export class PoolView {
         new THREE.MeshBasicMaterial({ color: '#d8ffdf', transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }),
       );
       dot.visible = false;
-      this.scene.add(dot);
+      this.arenaRoot.add(dot);
       return dot;
     });
     this.aimCache = null;
@@ -549,13 +618,58 @@ export class PoolView {
     this.viewWidth = width;
     this.viewHeight = height;
     fitPoolCamera(this.camera, width, height,this.arena);
+    this.levelCamera = this.camera.clone();
     // The glass assembly meets the real projected rail as the camera refits.
-    const farRail = new THREE.Vector3(outerWidth / 2, tableStyle.railTop, -outerLength / 2).project(this.camera);
-    this.host.style.setProperty('--rail-width', `${farRail.x * width}px`);
-    this.host.style.setProperty('--rail-top', `${(1 - farRail.y) * height / 2}px`);
+    const farRail = gaugeAnchor(this.arena).project(this.camera);
+    const layout = fitTwinElbows(this.camera, this.arena, width, height, farRail);
+    const pipe = this.gauge.resize(layout);
+    this.transfer.resize(this.camera, width, height, layout, pipe);
+    const socketX = layout.x * layout.scale;
+    const socketY = layout.edge + layout.y * layout.scale;
+    this.raycaster.setFromCamera(new THREE.Vector2(socketX*2/width,1-socketY*2/height),this.camera);
+    const crown = new THREE.Plane(new THREE.Vector3(0,1,0),-.30);
+    this.gaugeSocket = {
+      point:this.raycaster.ray.intersectPlane(crown,new THREE.Vector3()),
+      x:socketX,y:socketY,origin:socketY-parseFloat(this.gaugeNode.style.top),
+      railTop:layout.edge,dialBottom:layout.dialBottom,
+    };
+    this.setTablePitch(this.tablePitch,true);
     this.renderer.setSize(width, height, false);
     this.onResize?.();
     for (const effect of this.effects) effect.scoreWidth = effect.floatingScore.offsetWidth;
+  }
+
+  setTablePitch(angle, force = false) {
+    if (!force && this.tablePitch === angle) return;
+    this.tablePitch = angle;
+    const pivot = gaugeAnchor(this.arena);
+    pivot.x = 0;
+    pivot.y = .30;
+    this.arenaRoot.rotation.set(-angle,0,0);
+    this.arenaRoot.position.copy(pivot).sub(pivot.clone().applyEuler(this.arenaRoot.rotation));
+    this.arenaRoot.updateWorldMatrix(true,false);
+    if(angle) fitPitchedZoom(this.camera,this.viewWidth,this.viewHeight,this.arena,this.arenaRoot.matrixWorld);
+    else {
+      this.camera.zoom=1;
+      this.camera.updateProjectionMatrix();
+    }
+    for (let i=0;i<this.arenaClip.length;i++) {
+      this.arenaClip[i].copy(this.levelArenaClip[i]).applyMatrix4(this.arenaRoot.matrixWorld);
+    }
+    // Both rail sockets are symmetric. Match their real projected separation
+    // and height while the table pitches, without rebuilding the gauge canvas.
+    const socket = this.gaugeSocket;
+    if (!socket?.point) return;
+    const projected = socket.point.clone().applyMatrix4(this.arenaRoot.matrixWorld).project(this.camera);
+    const scale = angle ? projected.x*this.viewWidth/(2*socket.x) : 1;
+    const dy = angle ? (1-projected.y)*this.viewHeight/2-socket.y : 0;
+    for (const layer of this.gaugeNode.querySelectorAll('canvas')) {
+      layer.style.transformOrigin = `50% ${socket.origin}px`;
+      layer.style.transform = angle ? `translateY(${dy}px) scale(${scale})` : '';
+    }
+    const mappedY = y => socket.y+dy+(y-socket.y)*scale;
+    this.host.style.setProperty('--rail-top', `${mappedY(socket.railTop)}px`);
+    this.host.style.setProperty('--dial-bottom', `${mappedY(socket.dialBottom)}px`);
   }
 
   worldPoint(clientX, clientY) {
@@ -572,19 +686,13 @@ export class PoolView {
     const root = new THREE.Group();
     const creature = createBlobMesh(value,reaction);
     root.add(creature.rolling);
-    const shadow = new THREE.Mesh(this.plane, this.shadowMaterial);
+    const shadow = new THREE.Object3D();
     shadow.rotation.x = -Math.PI / 2;
-    shadow.renderOrder = -3;
     const { color, light, finish } = evolution(value);
-    const lightMaterial = new THREE.MeshBasicMaterial({
-      map: this.blobGlowMap, color: new THREE.Color(color).lerp(new THREE.Color(light), finish==='smoked'?.95:.46).multiplyScalar(finish==='opal'?.72:1),
-      transparent:true, opacity:.30, depthWrite:false, toneMapped:false, blending:THREE.AdditiveBlending, clippingPlanes:this.arenaClip,
-    });
-    maskGround(lightMaterial,this.arena.id!=='classic');
-    const caustic = new THREE.Mesh(this.plane, lightMaterial);
+    const caustic = new THREE.Object3D();
+    caustic.material={color:new THREE.Color(color).lerp(new THREE.Color(light),finish==='smoked'?.95:.46).multiplyScalar(finish==='opal'?.72:1),opacity:.30};
     caustic.rotation.x = -Math.PI / 2;
-    caustic.renderOrder = -2;
-    this.scene.add(root, shadow, caustic);
+    this.arenaRoot.add(root);
     return { root, ...creature, shadow, caustic };
   }
 
@@ -653,6 +761,7 @@ export class PoolView {
 
   syncBalls(game, aim, aiming, dt) {
     const { balls } = game;
+    const wildId = this.transfer.clock.revealing ? null : game.wildBall?.id;
     const live = new Set(balls.map(ball => ball.id));
     for (const [id, meshes] of this.ballMeshes) {
       if (live.has(id)) continue;
@@ -673,6 +782,10 @@ export class PoolView {
       const lighting=blobLighting(radius);
       const state = this.rollStates.get(ball.id);
       const expressionChanged = updateBlobFace(meshes, ball.value, reaction);
+      if(effect && !state.mergeRecoilApplied) {
+        state.mergeRecoilApplied=true;
+        registerMergeRecoil(state.motion,ball,effect.event.impact??0,effect.event.chain??1);
+      }
       const motion = updateJellyMotion(state.motion, ball, game.currentId === ball.id ? aim : null, dt);
       if (expressionChanged || state.gelDirty || state.gelAlong !== motion.along || state.gelCross !== motion.cross ||
           state.gelHeight !== motion.height || state.gelYaw !== motion.yaw || state.gelBend !== motion.bend) {
@@ -686,11 +799,20 @@ export class PoolView {
       }
       // The body and all facial vertices are warped together in the shader;
       // the outer transform supplies only physical size and stable ground contact.
-      root.scale.setScalar(radius);
+      const squash = ball.id === game.currentId ? this.transfer.clock.squash : 0;
+      const height = radius * (1 - squash);
+      const breadth = radius / Math.sqrt(1 - squash);
+      root.scale.set(breadth, height, breadth);
       meshes.face.material.emissiveIntensity=lighting.bodyEmission;
       meshes.sheen.material.uniforms.gelGlow.value=lighting.gelGlow;
+      const wild = ball.id === wildId;
+      if (meshes.wild !== wild) {
+        meshes.wild = wild;
+        meshes.sheen.material.uniforms.wildGel.value = wild ? 1 : 0;
+      }
+      if (wild) meshes.sheen.material.uniforms.wildTime.value = this.styleTime;
       rolling.quaternion.copy(state.orientation);
-      root.position.set(ball.x, radius * state.support, ball.z);
+      root.position.set(ball.x, height * state.support, ball.z);
       shadow.position.set(ball.x + radius * .15, .014, ball.z + radius * .17);
       shadow.rotation.set(-Math.PI / 2, 0, motion.yaw);
       shadow.scale.set(radius * 2.9, radius * (2.75 + Math.max(0, motion.along - 1) * .55), 1);
@@ -699,6 +821,7 @@ export class PoolView {
       caustic.scale.set(lighting.floorDiameter, lighting.floorDiameter*(1+Math.max(0,motion.along-1)*.12), 1);
       caustic.material.opacity=lighting.floorOpacity;
     }
+    this.groundBlobs.sync(this.ballMeshes.values());
   }
 
   updateProtectedZone(game, dt) {
@@ -725,27 +848,25 @@ export class PoolView {
 
   updateStyle(game, dt) {
     this.styleTime += dt;
-    this.drawGauge(game.charge, this.styleTime);
-    const field = game.implosion;
-    const wave = game.shockwaves.find(w => w.style);
-    const shooter = game.phase === 'ready' && game.charge === fullCharge ? game.currentBall :
-      game.shot?.charge === fullCharge && !game.shot.contacted ? game.balls.find(b => b.id === game.launchId) : null;
-    const center = field || wave || shooter;
-    for (const mesh of this.styleAura) mesh.visible = !!center;
-    if (!center) return;
+    this.gauge.draw(game.charge, this.styleTime);
+    const shooter = this.transfer.clock.revealing ? null : game.wildBall;
+    for (const mesh of this.styleAura) mesh.visible = !!shooter;
+    if (!shooter) return;
     const pulse = .5 + .5 * Math.sin(this.styleTime * 10);
-    const phase = shooter ? pulse : center.age / center.duration;
-    const radius = shooter ? shooter.radius * (1.32 + .16 * pulse) :
-      field ? field.reach * (1 - .85 * phase) : wave.radius;
-    const opacity = wave ? Math.min(1, (1 - phase) * 3) : .74 + .26 * phase;
+    const hue = (this.styleTime * .2) % 1;
+    const radius = shooter.radius * (1.4 + .20 * pulse);
+    const opacity = .72 + .28 * pulse;
     const [glow, rim, echo] = this.styleAura;
-    for (const mesh of this.styleAura) mesh.position.set(center.x, .048, center.z);
+    for (const mesh of this.styleAura) mesh.position.set(shooter.x, .048, shooter.z);
+    glow.material.color.setHSL(hue, .95, .60);
+    rim.material.color.setHSL((hue + .32) % 1, .95, .75);
+    echo.material.color.setHSL((hue + .64) % 1, .95, .64);
     glow.scale.setScalar(radius * 3.9);
-    glow.material.opacity = opacity * (shooter ? 1 : .68);
+    glow.material.opacity = opacity;
     rim.scale.setScalar(radius);
     rim.material.opacity = opacity;
-    echo.scale.setScalar(field ? radius * .7 : wave ? radius * .78 : radius * (1.08 + .32 * pulse));
-    echo.material.opacity = opacity * (shooter ? .85 - .7 * pulse : .66);
+    echo.scale.setScalar(radius * (1.08 + .32 * pulse));
+    echo.material.opacity = opacity * (.85 - .7 * pulse);
   }
 
   updateAim(game, aim, dt = 0) {
@@ -809,15 +930,15 @@ export class PoolView {
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(event.x, 0.035 + index * 0.003, event.z);
       maskGround(ring.material,this.arena.id!=='classic');
-      this.scene.add(ring);
+      this.arenaRoot.add(ring);
       return ring;
     });
 
     const aura = createMergeAura(this.plane,event,reward,this.effectMaterials.auras.pop());
     maskGround(aura.material,this.arena.id!=='classic');
-    this.scene.add(aura);
+    this.arenaRoot.add(aura);
     const burst = createMergeBurst(event,reward,this.particleGeometry,this.sparkGeometry,this.effectMaterials.bursts.pop());
-    for (const mesh of burst.meshes) this.scene.add(mesh);
+    for (const mesh of burst.meshes) this.arenaRoot.add(mesh);
     if (event.chain > 1) {
       this.chainAge = 0;
       this.chainFlourish.hidden = false;
@@ -867,6 +988,11 @@ export class PoolView {
     maskGround(ring.material,this.arena.id!=='classic');
     maskGround(aura.material,this.arena.id!=='classic');
     const group=new THREE.Group();group.add(ring,aura,...burst.meshes);
+    // The charged style glow is the remaining non-instanced textured floor
+    // variant. Previously ordinary per-blob glow warmed it incidentally.
+    // Include its existing material now that ordinary light is instanced, so
+    // a first full-charge spawn never has to link it during play.
+    if(this.styleAura?.[0]) group.add(new THREE.Mesh(this.styleAura[0].geometry,this.styleAura[0].material));
     // Compile the actual program variants against the live table's lighting,
     // without adding anything to the visible scene or generating a game event.
     // Three submits links now and polls completion asynchronously.
@@ -917,7 +1043,7 @@ export class PoolView {
     });
     if (effect.flash) effect.flash.style.opacity = String(Math.max(0, .48 * (1 - effect.age / .42)));
 
-    const point = new THREE.Vector3(event.x, event.radius * 2.4, event.z).project(this.camera);
+    const point = new THREE.Vector3(event.x, event.radius * 2.4, event.z).applyMatrix4(this.arenaRoot.matrixWorld).project(this.camera);
     const x = (point.x + 1) / 2 * this.host.clientWidth + lane * (38 + reward.strength * 24);
     const y = (1 - point.y) / 2 * this.host.clientHeight - 14 - reward.strength * 8 - progress * (55 + reward.strength * 15);
     const bound = effect.scoreWidth / 2 + 5;
@@ -930,15 +1056,19 @@ export class PoolView {
   }
 
   clear() {
+    this.setTablePitch(0);
+    this.transfer.clear();
     this.cancelPreparation();
     this.preparationSignature=null;
     for (const meshes of this.ballMeshes.values()) {
       this.retireBall(meshes);
     }
     this.ballMeshes.clear();
+    this.groundBlobs.clear();
     this.releaseRetiredBalls(true);
     this.rollStates.clear();
     this.jellyEffects.clear();
+    for (const mesh of this.styleAura) mesh.visible = false;
     this.pendingImpact = 0;
     for (const puff of this.impactPuffs) puff.mesh.visible = false;
     this.chainFlourish.hidden = true;
@@ -947,7 +1077,7 @@ export class PoolView {
   }
 
   retireBall(meshes) {
-    this.scene.remove(meshes.root,meshes.shadow,meshes.caustic);
+    this.arenaRoot.remove(meshes.root);
     this.retiredBalls.push(meshes);
   }
 
@@ -957,7 +1087,7 @@ export class PoolView {
     // before Three releases the old material's last program reference.
     const warm=keepWarm?this.retiredBalls.pop():null;
     for(const meshes of this.retiredBalls) {
-      disposeBlobMesh(meshes);meshes.caustic.material.dispose();
+      disposeBlobMesh(meshes);
     }
     this.retiredBalls=warm?[warm]:[];
   }
@@ -971,7 +1101,7 @@ export class PoolView {
 
   schedulePreparation(game,aiming) {
     if(game.phase!=='ready'||aiming||this.canvas.classList.contains('dragging')) {this.cancelPreparation();return;}
-    const signature=`${game.currentId}:${game.nextValue}:${game.balls.map(b=>b.value).join(',')}`;
+    const signature=`${game.currentId}:${game.nextValue}:${game.charge}:${game.balls.map(b=>b.value).join(',')}`;
     if(signature!==this.preparationSignature) {
       this.preparationSignature=signature;
       this.preparationQueue=likelyBlobSkins(game);
@@ -979,12 +1109,19 @@ export class PoolView {
     if(this.preparationTask!==null) return;
     // Alternate CPU and upload work through idle opportunities, never perform
     // a batch on a render frame or as a blocking startup step.
-    const job=this.preparationQueue.find(([v,r])=>(this.preparationStages.get(`${v}:${r}`)??0)<4);
+    const pending=this.preparationQueue.map(([value,reaction])=>{
+      const key=`${value}:${reaction}`;
+      return {value,reaction,key,stage:Math.max(this.preparationStages.get(key)??0,availableBlobPreparationStage(value,reaction))};
+    }).filter(job=>job.stage<4);
+    // On a crowd, spread map/shape work across likely results before spending
+    // all available idle opportunities uploading only the first result.
+    if(game.balls.length>=12) pending.sort((a,b)=>a.stage-b.stage);
+    const job=pending[0];
     if(!job) return;
     const run=deadline=>{
       this.preparationTask=null;
       if(game.phase!=='ready'||this.canvas.classList.contains('dragging')||deadline.timeRemaining()<4) return;
-      const [value,reaction]=job,key=`${value}:${reaction}`,stage=this.preparationStages.get(key)??0;
+      const {value,reaction,key,stage}=job;
       prepareBlobSkin(value,reaction,stage,this.renderer);
       this.preparationStages.set(key,stage+1);
     };
@@ -993,18 +1130,19 @@ export class PoolView {
 
   disposeEffect(effect) {
     for (const ring of effect.rings) {
-      this.scene.remove(ring);
+      this.arenaRoot.remove(ring);
       this.effectMaterials.rings.push(ring.material);
     }
-    this.scene.remove(effect.aura);
+    this.arenaRoot.remove(effect.aura);
     this.effectMaterials.auras.push(effect.aura.material);
-    for (const mesh of effect.burst.meshes) { this.scene.remove(mesh); mesh.dispose(); }
+    for (const mesh of effect.burst.meshes) { this.arenaRoot.remove(mesh); mesh.dispose(); }
     this.effectMaterials.bursts.push(effect.burst.materials);
     effect.floatingScore.remove();
     effect.flash?.remove();
   }
 
   render(game, aim, dt, mergeEvents, aiming = Boolean(aim)) {
+    this.setTablePitch(game.ultimateTipAngle);
     this.trackMotion(game.balls);
     for (const event of mergeEvents) this.addMergeEffect(event);
     this.effects = this.effects.filter(effect => {
@@ -1012,6 +1150,7 @@ export class PoolView {
       this.disposeEffect(effect);
       return false;
     });
+    this.transfer.update(game, dt, aiming || Boolean(aim));
     this.syncBalls(game, aim, aiming, dt);
     this.jellyEffects.update(dt);
     this.updateImpactPuffs(dt);

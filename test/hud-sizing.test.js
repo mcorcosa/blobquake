@@ -45,7 +45,7 @@ test('NEXT colored body matches the full-resolution rest sculpt at nominal launc
       const size=nextPortraitSize(camera,w,h,value,settings),exact=exactRestProjection(camera,w,h,value,settings);
       assert.ok(Math.abs(size.body.width-exact.width)<1,`${arenaName}: ${value} width`);
       assert.ok(Math.abs(size.body.height-exact.height)<1,`${arenaName}: ${value} height`);
-      assert.equal(size.canvasWidth*portraitBody.width,size.body.width);
+      assert.ok(Math.abs(size.canvasWidth*portraitBody.width-size.body.width)<1e-10);
       assert.equal(size.canvasHeight*portraitBody.bottomPadding,size.bottomPadding);
       assert.ok(size.body.width>previous);previous=size.body.width;
     }

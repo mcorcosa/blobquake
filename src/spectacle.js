@@ -7,6 +7,7 @@ import { evolution } from './roster.js';
 export function createMergeAura(geometry, event, reward, reusableMaterial) {
   const material = reusableMaterial ?? new THREE.ShaderMaterial({
     uniforms: {
+      feltSize: { value: new THREE.Vector2(config.halfWidth * 2, config.halfLength * 2) },
       center: { value: new THREE.Vector2(event.x, event.z) },
       waveRadius: { value: event.radius },
       bodyRadius: { value: event.radius },
@@ -17,10 +18,11 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
       tint: { value: new THREE.Color(evolution(Math.min(event.value, 2048)).color) },
     },
     vertexShader: `
+      uniform vec2 feltSize;
       varying vec2 floorPosition;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
-        floorPosition = world.xz;
+        floorPosition = vec2(position.x, -position.y) * feltSize;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
     fragmentShader: `

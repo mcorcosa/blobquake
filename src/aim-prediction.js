@@ -17,10 +17,10 @@ class AimSimulation extends PoolGame {
     }
   }
 
-  merge(i, j) {
+  merge(i, j, value) {
     const source = [this.balls[i], this.balls[j]].find(ball => ball.id === this.shooterId);
     if (source) this.mergePoint = { x: source.x, z: source.z };
-    super.merge(i, j);
+    super.merge(i, j, value);
   }
 }
 
@@ -58,7 +58,7 @@ export function predictShot(game, aim) {
     const contact = Math.hypot(shooter.vx - beforeX * scale, shooter.vz - beforeZ * scale) > 1e-6;
     const stopped = shooter.vx === 0 && shooter.vz === 0;
     points.push({ x: shooter.x, z: shooter.z, step, kind: contact ? 'contact' : stopped ? 'stop' : 'travel' });
-    if (stopped || sim.implosion) break;
+    if (stopped) break;
   }
   return points;
 }

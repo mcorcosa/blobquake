@@ -17,6 +17,9 @@ export const config = Object.freeze({
   cushionRestitution: 0.84,
   ballRestitution: 0.91,
   mergeVelocityRetention: 0.96,
+  mergeFollowThrough: .32,
+  mergeFollowThroughCap: 1.65,
+  mergeCutAngle: .24,
   rollingDeceleration: 2.15,
   linearDamping: 0.58,
   stopSpeed: 0.065,
@@ -29,20 +32,23 @@ export const config = Object.freeze({
   shockwaveMinValue: 32,
   shockwaveBaseReach: 2.4,
   shockwaveMaxReach: 3.6,
+  ordinaryWaveReachBoost: .25,
   shockwaveBaseDuration: 0.36,
   shockwaveMaxDuration: 0.50,
   shockwaveBaseKick: 4.2,
   shockwaveMaxKick: 6.2,
+  ordinaryWaveKickBoost: .4,
   shockwaveSpeedCap: 22,
-  implosionDuration: .4,
-  styleKick: 11,
-  styleWaveDuration: .32,
   ultimateDuration: 0.9,
   ultimateKick: 12.5,
   ultimateProtectionDuration: 8,
   ultimateProtectionMargin: .65,
   ultimateProtectionAcceleration: 24,
   ultimateProtectionExitSpeed: 6,
+  ultimateTipDuration: 1.05,
+  ultimateTipMaxAngle: Math.PI / 26,
+  ultimateTipAcceleration: 7.8,
+  ultimateTipSpeedCap: 3.8,
 });
 
 export function radiusFor(value, settings = config) {
@@ -93,12 +99,13 @@ export class PoolGame {
     this.shot = null;
     this.shotCount = 0;
     this.charge = 0;
-    this.implosion = null;
     this.balls = [];
     this.mergeEvents = [];
     this.shockwaves = [];
     this.ultimateProtectionFor = 0;
     this.ultimateProtectionHitIds = new Set();
+    this.ultimateTip = null;
+    this.ultimateTipPending = false;
     this.score = 0;
     this.highest = 2;
     this.nextValue = 2;
@@ -134,6 +141,13 @@ export class PoolGame {
     return this.balls.find(ball => ball.id === this.currentId);
   }
 
+  get wildBall() {
+    if (this.phase === 'ready') return this.charge === fullCharge ? this.currentBall : undefined;
+    if (this.phase === 'moving' && this.shot?.charge === fullCharge && !this.shot.contacted) {
+      return this.balls.find(ball => ball.id === this.launchId);
+    }
+  }
+
   isSpawnBlocked(value = this.nextValue) {
     return this.findSpawnPosition(value) === null;
   }
@@ -164,6 +178,8 @@ export class PoolGame {
     }
     this.ultimateProtectionFor = 0;
     this.ultimateProtectionHitIds.clear();
+    this.ultimateTip = null;
+    this.ultimateTipPending = false;
     this.launchId = null;
     this.launchLeftZone = false;
     if (!position) {
@@ -200,6 +216,8 @@ export class PoolGame {
     ball.vz = dz / length * speed;
     this.ultimateProtectionFor = 0;
     this.ultimateProtectionHitIds.clear();
+    this.ultimateTip = null;
+    this.ultimateTipPending = false;
     this.phase = 'moving';
     this.launchId = ball.id;
     this.launchLeftZone = false;
@@ -219,16 +237,19 @@ export class PoolGame {
     }
 
     this.resolveContacts();
-    if (this.implosion) this.advanceImplosion(dt);
     this.advanceShockwaves(dt);
+    this.advanceUltimateTip(dt);
     if (this.ultimateProtectionFor > 0) this.advanceUltimateProtection(dt);
 
     const { rollingDeceleration, linearDamping, stopSpeed, settleTime } = this.settings;
+    const tipping = this.ultimateTip !== null;
     for (const ball of this.balls) {
       const speed = Math.hypot(ball.vx, ball.vz);
       if (speed === 0) continue;
       const remaining = Math.max(0, speed - (rollingDeceleration + speed * linearDamping) * dt);
-      const scale = remaining > stopSpeed ? remaining / speed : 0;
+      // On a slope even a tiny downhill velocity must accumulate from rest.
+      // The usual rest threshold resumes as soon as the table is level.
+      const scale = remaining > stopSpeed || tipping && ball.vz < 0 && remaining > 0 ? remaining / speed : 0;
       ball.vx *= scale;
       ball.vz *= scale;
     }
@@ -238,9 +259,18 @@ export class PoolGame {
       this.launchLeftZone = !launched || !this.isNearSpawnZone(launched);
     }
 
-    const moving = this.implosion || this.shockwaves.length > 0 || this.balls.some(ball => ball.vx !== 0 || ball.vz !== 0);
+    const moving = this.shockwaves.length > 0 || this.ultimateTip !== null ||
+      this.balls.some(ball => ball.vx !== 0 || ball.vz !== 0);
     this.settledFor = moving ? 0 : this.settledFor + dt;
-    if (this.settledFor >= settleTime) this.spawnNext();
+    if (this.settledFor >= settleTime) {
+      // The completed Ultimate queues its finishing tilt at the ordinary
+      // settlement gate. All wave, contact and protection motion is over here.
+      if (this.ultimateTipPending) {
+        this.ultimateTipPending = false;
+        this.ultimateTip = { age: 0 };
+        this.settledFor = 0;
+      } else this.spawnNext();
+    }
   }
 
   keepInBounds(ball) {
@@ -286,18 +316,24 @@ export class PoolGame {
             const b = this.balls[j];
             const dx = b.x - a.x;
             const dz = b.z - a.z;
-            const distance = Math.hypot(dx, dz);
             const contact = a.radius + b.radius;
+            // Conservative broad rejection avoids hypot for distant pairs;
+            // all possible contacts still use the original exact distance.
+            if(Math.abs(dx)>contact||Math.abs(dz)>contact) continue;
+            const distance = Math.hypot(dx, dz);
             if (distance > contact) continue;
 
             if (this.shot && !this.shot.contacted && (a.id === this.launchId || b.id === this.launchId)) {
               this.shot.contacted = true;
               if (this.shot.charge === fullCharge) {
-                this.implosion = {
-                  x: a.x + dx * a.radius / contact, z: a.z + dz * a.radius / contact,
-                  reach: 2 * this.settings.halfWidth / 3,
-                  age: 0, duration: this.settings.implosionDuration,
-                };
+                // The launch footprint was ordinary until this real contact.
+                // Match the target's tier once, independently of array order.
+                const target = a.id === this.launchId ? b : a;
+                this.shot.discharged = true;
+                this.charge = 2;
+                this.merge(i, j, target.value);
+                merged = true;
+                break search;
               }
             }
 
@@ -318,15 +354,19 @@ export class PoolGame {
     }
   }
 
-  merge(i, j) {
+  merge(i, j, value = this.balls[i].value) {
     const a = this.balls[i];
     const b = this.balls[j];
     const threatenedBefore = this.onProgress && this.spawnWarning;
     const retention = this.settings.mergeVelocityRetention;
-    if (a.value === maxEvolution) {
+    const previousRadius = a.value === value ? a.radius : b.radius;
+    const dx=b.x-a.x, dz=b.z-a.z, distance=Math.hypot(dx,dz);
+    const closing=distance>1e-8 ? Math.max(0,((a.vx-b.vx)*dx+(a.vz-b.vz)*dz)/distance) : 0;
+    const impact=Math.min(1,closing/10);
+    if (value === maxEvolution) {
       const event = {
         id: ++this.nextId, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2,
-        radius: a.radius, previousRadius: a.radius, value: maxEvolution * 2, ultimate: true,
+        radius: previousRadius, previousRadius, value: maxEvolution * 2, ultimate: true,
       };
       this.balls.splice(j, 1);
       this.balls.splice(i, 1);
@@ -341,19 +381,36 @@ export class PoolGame {
       this.recordMerge(a,b,event,null,threatenedBefore);
       return;
     }
+    const vx=(a.vx+b.vx)*.5*retention, vz=(a.vz+b.vz)*.5*retention;
+    const speed=Math.hypot(vx,vz);
+    // Continue along actual combined momentum. A solid impact adds bounded
+    // follow-through, with less gain on high tiers, grazes and soft placements.
+    const tierFactor=Math.max(.45,1-(Math.log2(value)-1)*.07);
+    const enhanced=this.ultimateProtectionFor===0 && !this.shot?.ultimate;
+    const firmness=Math.min(1,closing/6)*Math.min(1,speed/3);
+    const boost=enhanced ? Math.min(this.settings.mergeFollowThroughCap,Math.max(0,this.settings.shockwaveSpeedCap-speed),
+      speed*this.settings.mergeFollowThrough*tierFactor*firmness) : 0;
+    const scale=speed>0 ? 1+boost/speed : 1;
+    // For a firm cut into a mostly still target, bias the resultant direction
+    // toward its lateral contact normal. Rotation keeps exactly the same speed.
+    const speedA=Math.hypot(a.vx,a.vz),speedB=Math.hypot(b.vx,b.vz);
+    const stationary=Math.max(0,1-2*Math.min(speedA,speedB)/Math.max(speedA,speedB,1e-8));
+    const side=distance>1e-8 && speed>1e-8 ? (dx*-vz+dz*vx)/(distance*speed)*(speedA>=speedB?1:-1) : 0;
+    const cut=enhanced ? this.settings.mergeCutAngle*side*stationary*firmness : 0;
+    const c=Math.cos(cut),s=Math.sin(cut);
     const ball = this.createBall(
-      a.value * 2,
+      value * 2,
       (a.x + b.x) / 2,
       (a.z + b.z) / 2,
-      (a.vx + b.vx) / 2 * retention,
-      (a.vz + b.vz) / 2 * retention,
+      (vx*c-vz*s)*scale,
+      (vx*s+vz*c)*scale,
     );
     this.keepInBounds(ball);
     this.balls.splice(j, 1);
     this.balls.splice(i, 1, ball);
     this.highest = Math.max(this.highest, ball.value);
     this.discover(ball.value);
-    this.react(ball, 'merge', .60);
+    this.react(ball, 'merge', .48+.18*impact+.08*Math.min(3,this.shot?.merges??0));
     this.settledFor = 0;
     for (const wave of this.shockwaves) {
       if (wave.hitIds.has(a.id) || wave.hitIds.has(b.id)) wave.hitIds.add(ball.id);
@@ -365,7 +422,7 @@ export class PoolGame {
     if (shockwave) this.shockwaves.push(shockwave);
     const event = {
       id: ball.id, x: ball.x, z: ball.z, radius: ball.radius,
-      previousRadius: a.radius, value: ball.value, shockwave,
+      previousRadius, value: ball.value, shockwave, impact,
     };
     this.mergeEvents.push(event);
     this.recordMerge(a,b,event,ball,threatenedBefore);
@@ -412,38 +469,12 @@ export class PoolGame {
     this.reportBoard();
   }
 
-  advanceImplosion(dt) {
-    const field = this.implosion;
-    field.age += dt;
-    // Damped attraction gathers nearby blobs without tunneling or teleporting.
-    const damping = Math.exp(-13 * dt);
-    for (const ball of this.balls) {
-      const dx = field.x - ball.x, dz = field.z - ball.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance > field.reach) continue;
-      const pull = (1 - damping) * 5 * (1 - .5 * distance / field.reach);
-      ball.vx = ball.vx * damping + dx * pull;
-      ball.vz = ball.vz * damping + dz * pull;
-    }
-    if (field.age + 1e-9 < field.duration) return;
-    this.implosion = null;
-    this.shot.discharged = true;
-    this.charge = 2;
-    this.shockwaves.push({
-      style: true, x: field.x, z: field.z, startRadius: 0, radius: 0, reach: field.reach,
-      duration: this.settings.styleWaveDuration, kick: this.settings.styleKick,
-      age: 0, hitIds: new Set(), pushed: 0,
-    });
-    this.shot.waves++;
-    this.onProgress?.({type:'wave-start',shotWaves:this.shot.waves,power:this.shot.power,z:field.z,
-      panicWave:this.spawnWarning&&Math.hypot(field.x,field.z-this.settings.spawnZ)<=this.settings.spawnZoneRadius});
-    this.ultimateProtectionFor = this.settings.ultimateProtectionDuration;
-  }
-
   createShockwave(ball) {
     const settings = this.settings;
     if (ball.value < settings.shockwaveMinValue) return null;
     const strength = Math.min(1, Math.log2(ball.value / settings.shockwaveMinValue) / 3);
+    // The arena-wide Ultimate and its protected aftermath retain their established tuning.
+    const enhance = !ball.ultimate && !this.shot?.ultimate && this.ultimateProtectionFor===0;
     return {
       value: ball.value,
       x: ball.x,
@@ -451,11 +482,11 @@ export class PoolGame {
       startRadius: ball.radius,
       radius: ball.radius,
       reach: ball.ultimate ? Math.hypot(settings.halfWidth + Math.abs(ball.x), settings.halfLength + Math.abs(ball.z)) + .2
-        : settings.shockwaveBaseReach + strength * (settings.shockwaveMaxReach - settings.shockwaveBaseReach),
+        : settings.shockwaveBaseReach + strength * (settings.shockwaveMaxReach - settings.shockwaveBaseReach) + (enhance ? settings.ordinaryWaveReachBoost : 0),
       duration: ball.ultimate ? settings.ultimateDuration
         : settings.shockwaveBaseDuration + strength * (settings.shockwaveMaxDuration - settings.shockwaveBaseDuration),
       kick: ball.ultimate ? settings.ultimateKick
-        : settings.shockwaveBaseKick + strength * (settings.shockwaveMaxKick - settings.shockwaveBaseKick),
+        : settings.shockwaveBaseKick + strength * (settings.shockwaveMaxKick - settings.shockwaveBaseKick) + (enhance ? settings.ordinaryWaveKickBoost : 0),
       ultimate: Boolean(ball.ultimate),
       age: 0,
       hitIds: new Set([ball.id]),
@@ -478,11 +509,11 @@ export class PoolGame {
         if (edge > wave.radius || distance < 1e-8) continue;
 
         wave.hitIds.add(ball.id);
-        if ((wave.ultimate || wave.style) && this.ultimateProtectionFor > 0) this.ultimateProtectionHitIds.add(ball.id);
+        if (wave.ultimate && this.ultimateProtectionFor > 0) this.ultimateProtectionHitIds.add(ball.id);
         const falloff = 1 - Math.max(0, edge - wave.startRadius) / (wave.reach - wave.startRadius);
-        const massFactor = wave.style ? 1 : Math.min(1.25, Math.max(0.35, Math.sqrt(wave.value / ball.value) * 0.65));
+        const massFactor = Math.min(1.25, Math.max(0.35, Math.sqrt(wave.value / ball.value) * 0.65));
         const distanceFactor = Math.max(0, falloff) ** 1.2;
-        const kick = wave.kick * (wave.ultimate || wave.style ? .32 + .68 * distanceFactor : distanceFactor) * massFactor;
+        const kick = wave.kick * (wave.ultimate ? .32 + .68 * distanceFactor : distanceFactor) * massFactor;
         if (kick > 1e-8) {
           wave.pushed++;
           if (this.shot) this.trace(ball).waveInduced=true;
@@ -500,8 +531,34 @@ export class PoolGame {
     this.shockwaves = this.shockwaves.filter(wave => {
       if(wave.age < wave.duration) return true;
       this.onProgress?.({type:'wave-end',pushed:wave.pushed});
+      if (wave.ultimate && this.settings.ultimateTipDuration > 0 && this.settings.ultimateTipMaxAngle > 0) this.ultimateTipPending = true;
       return false;
     });
+  }
+
+  get ultimateTipAngle() {
+    if (!this.ultimateTip) return 0;
+    const t = this.ultimateTip.age / this.settings.ultimateTipDuration;
+    const progress = Math.max(0, Math.min(1, t / .25, (1 - t) / .34));
+    const eased = progress * progress * (3 - 2 * progress);
+    return this.settings.ultimateTipMaxAngle * eased;
+  }
+
+  advanceUltimateTip(dt) {
+    if (!this.ultimateTip) return;
+    const { ultimateTipDuration, ultimateTipMaxAngle, ultimateTipAcceleration, ultimateTipSpeedCap, halfLength } = this.settings;
+    const remaining = ultimateTipDuration - this.ultimateTip.age;
+    const activeStep = Math.min(dt, remaining);
+    this.ultimateTip.age += activeStep;
+    const acceleration = ultimateTipAcceleration * Math.sin(this.ultimateTipAngle) / Math.sin(ultimateTipMaxAngle);
+    for (const ball of this.balls) {
+      // Softly taper the downhill drive near the far cushion. Existing wave
+      // momentum and real wall/obstacle collisions continue to resolve normally.
+      const room = Math.max(0, Math.min(1, (ball.z + halfLength - ball.radius) / 1.35));
+      const delta = Math.min(Math.max(0, ball.vz + ultimateTipSpeedCap), acceleration * activeStep * room);
+      ball.vz -= delta;
+    }
+    if (this.ultimateTip.age >= ultimateTipDuration - 1e-9) this.ultimateTip = null;
   }
 
   advanceUltimateProtection(dt) {
@@ -509,12 +566,11 @@ export class PoolGame {
       ultimateProtectionAcceleration, ultimateProtectionExitSpeed, shockwaveSpeedCap } = this.settings;
     const activeStep = Math.min(dt, this.ultimateProtectionFor);
     this.ultimateProtectionFor = Math.max(0, this.ultimateProtectionFor - dt);
-    const blastTraveling = this.shockwaves.some(wave => wave.ultimate || wave.style);
+    const blastTraveling = this.shockwaves.some(wave => wave.ultimate);
     for (const ball of this.balls) {
       // While a blast is traveling, its actual contact must precede steering.
       // Once the arena-wide wave finishes, protect against late returns and chains.
-      const localOnly = this.shot?.discharged && !this.shot.ultimate;
-      if ((blastTraveling || localOnly) && !this.ultimateProtectionHitIds.has(ball.id)) continue;
+      if (blastTraveling && !this.ultimateProtectionHitIds.has(ball.id)) continue;
       const dx = ball.x, dz = ball.z - spawnZ;
       const distance = Math.hypot(dx, dz);
       const reach = spawnZoneRadius + ball.radius + ultimateProtectionMargin;

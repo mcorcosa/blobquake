@@ -277,9 +277,9 @@ Authority for MP3D-036 is the owner's approval of option B and instruction “i 
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-036 | Confirmed decision | Style Pressure adds five score-multiplier increments of ×0.2 up to ×2. A bank merge gains one level, each extra merge gains one, ordinary single merge holds and a miss loses one. No time decay. Full charge arms the next shot; its first blob contact triggers a pull-in then explosion. Discharge drops the meter to ×1.4. Physical merge values and separate XP/discovery progression are retained. |
+| MP3D-036 | Confirmed decision, full-charge effect superseded by MP3D-043 | Style Pressure adds five score-multiplier increments of ×0.2 up to ×2. A bank merge gains one level, each extra merge gains one, ordinary single merge holds and a miss loses one. No time decay. The original full-charge effect armed the next shot for a pull-in then explosion at first blob contact. Discharge drops the meter to ×1.4. Physical merge values and separate XP/discovery progression are retained. |
 
-For local playtest, the shot's launch multiplier applies to actual merges including Ultimate, with rounding per merge. No self-recharge from a blast. Pull/wave timing, impulse, scoring rounding and gauge/audio effects are current implementation choices. The PM accepted the integrated local baseline.
+For the earlier accepted local playtest, the shot's launch multiplier applied to actual merges including Ultimate, with rounding per merge, and a blast could not recharge itself. Pull/wave timing and impulse belonged to that implementation. The full-charge effect was subsequently replaced by MP3D-043; launch multiplier and discharge remain.
 
 ## Smooth blobs and size-scaled light — 20 December 2026
 
@@ -300,3 +300,110 @@ Authority for MP3D-038 is the owner's direct approval in Art Director chat `01a2
 | MP3D-038 | Confirmed decision | The evolution tracker should show progressively larger creatures by tier. The NEXT preview should show the creature at its actual in-game body size. Discovery state and NEXT eligibility remain governed by MP3D-016/017/027. |
 
 The accepted local implementation measures the projected body at the nominal centered shooting origin of the selected arena, since the displaced legal launch position cannot be known before settling. Sticker border and floor glow are excluded. Tracker compression, responsive reserve and sizing method are implementation choices. [Roster handoff, HUD-scale addendum](../../docs/handoffs/2026-12-20-blobquake-approved-blob-roster.md#2026-12-20-tier-scaled-tracker-and-actual-size-next).
+
+## Squish logo — 20 December 2026
+
+Authority for MP3D-039 is the owner's selection “i like 3 as it is. lets use it” in Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, conveyed in acceptance `4d1a7812-905b-4f99-a1d7-b2a16815cc50` and PM assignment `record-blobquake-dense-performance-and-squish`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-039 | Confirmed decision | Use the second-round #3 Squish logo as selected for Blobquake, preserving its original artwork. |
+
+The approved [master PNG](references/Blobquake-Squish-approved.png) has SHA-256 `5D71D9BD7FF12D2C528748BA9508B8B77A045B07F0939927E66901EFB86CA41E`. The local implementation uses a proportional 374×467 display image and responsive score/control placement. [Squish logo handoff](../../docs/handoffs/2026-12-20-blobquake-squish-logo.md).
+
+## Table-first fit and Echo background — 20 December 2026
+
+Authority for MP3D-040 is the owner's direct PM chat request “i feel like the game table should be as big as the canvas allows. its the main focus of the game, i want it to use all space available” and subsequent clarification rejecting the changed viewpoint: “i simply wanted to increase it in size as we had usable spaces on the edges”. Authority for MP3D-041 is the owner's “i like this one” selecting option #1 Echo via Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, acceptance `33ce48b9-fea1-49f0-bf62-001ecc6d312c`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-040 | Confirmed decision | Enlarge the table within the available canvas, keeping its original 30° tilt from vertical and 27° field of view. Refines MP3D-024/026, retaining upright layout in every orientation and existing physical geometry and gameplay. |
+| MP3D-041 | Confirmed decision | Use the selected static Echo #1 background, a plum gradient with subtle embossed rings. Retains the MP3D-028 palette. |
+
+The adaptive perspective/lens was a local experiment rejected by the owner. The PM accepted the corrected fixed-angle implementation for local playtest. Responsive HUD spacing and gauge placement remain implementation choices. [Table-first fit handoff, final correction](../../docs/handoffs/2026-12-20-blobquake-table-first-fit.md#correction--2026-12-20-restore-original-viewing-angle-and-enlarge-only). The local Echo CSS substitution implements the selected appearance. [Echo background handoff](../../docs/handoffs/2026-12-20-blobquake-echo-background.md).
+
+## Twin Elbows gauge — 20 December 2026
+
+Authority for MP3D-042 is the owner's selection of column A, “twin elbows, implement it”, in Creative Manager chat `01a28e72-50d6-7dc2-87dc-c9695f9df9f8`, conveyed in acceptance `cc604654-2087-4a54-a326-e5b4eabb397d`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-042 | Confirmed decision | Use the Twin Elbows design for the Style Pressure gauge, with two glass pipes bending into separate fittings on the table's upper rail. Retain the approved Style Pressure behavior (MP3D-036). |
+
+The local implementation fits the gauge to each arena's projected rail and available headroom. Ornament materials, scale, socket seating and exact animation treatment are implementation choices. [Twin Elbows handoff](../../docs/handoffs/2026-12-20-blobquake-twin-elbows.md).
+
+## Wild Blob and deferred power-ups — 20 December 2026
+
+Authority for MP3D-043 is the owner's direct PM chat decision “hmm i like the powerups ideas, we will use them later. but for this, lets do wild blob. we will use the powerups later, either bought or found during gameplay”.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-043 | Confirmed decision | Replace the full-meter pull/blast of MP3D-036 with Wild Blob. At full charge the next shooter acts as a wild match at its first actual creature contact. Merge at the contacted creature's tier, retaining ordinary growth, scoring, chain and Ultimate rules. Preserve Style Pressure charging, the shot's locked ×2 multiplier and successful discharge to ×1.4. |
+
+**Observed implementation:** Wild retains its underlying weighted tier, size, legal placement and locked NEXT until contact. This includes equal-tier contact and 2048 (Ultimate at ×2). Its visual rainbow sheen and halo, target-tier growth interpretation, and miss behavior (ordinary shooter remains, one-step penalty to ×1.8) are implementation choices for playtest. The separate pull/wave effect is retired; ordinary merge-generated waves and XP remain. [Wild Blob handoff](../../docs/handoffs/2026-12-20-blobquake-wild-blob.md).
+
+**Deferred ideas:** Black Hole, Magnetic Storm, Ghost Shot, Second Chance and Evolution Pulse. Buying or finding power-ups during gameplay is a future direction. Mechanics, acquisition, economy and any store design await later decisions and implementation authorization.
+
+## Six animated Style Pressure states — 20 December 2026
+
+Authority for MP3D-044 is the owner's approval “i like it. lets implement all 6 pressure levels with the animations you suggested.” in Creative Manager chat `01a28e72-50d6-7dc2-87dc-c9695f9df9f8`, conveyed in acceptance `618988dd-602e-4815-9265-f9d934e4055e`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-044 | Confirmed decision | Animate all six existing Style Pressure levels (×1.0, ×1.2, ×1.4, ×1.6, ×1.8, ×2.0) in the approved Twin Elbows gauge: progressive liquid fill, large jelly bubbles at ×1.6, fitting rattle and steam at ×1.8, a stronger single burst on entering ×2 then a glowing idle pulse. Wild match releases pressure to ×1.4; a miss drains it more slowly. Preserve MP3D-036/042/043 gameplay and score behavior. |
+
+The approved [six-state reference](<C:/Users/Salam/.codex/generated_images/01a28e72-50d6-7dc2-87dc-c9695f9df9f8/exec-c1285b32-5b39-40fe-9bac-b4b3d9c73df7.png>) has SHA-256 `8556C108BD9B5779419D252DB461055B05888F9158FC29FA228FDEE277762C44`. Exact timing, motion amplitudes and rendering are implementation tuning. [Pressure animation handoff](../../docs/handoffs/2026-12-20-blobquake-pressure-animation.md).
+
+## Natural chain feel, precision and jelly personality — 20 December 2026
+
+Authority for MP3D-045 is the owner's instruction “i agree, B as the foundation, supported by A, with C providing the personality. lets implement this and see how it feels” in Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, conveyed in acceptance `5f2ea3d8-1d0f-4415-88c8-c62a3f20c766`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-045 | Confirmed playtest direction | Favor natural physical chain opportunities (B), supported by intentional precision (A) and expressive elastic jelly (C). Retain soft placement and use bounded merge follow-through, modest ordinary waves, firm directional cuts and elastic recoil. Preserve real collisions, the Wild/Ultimate rules and actual progression/score behavior. |
+
+Exact strength, rotation, reach and recoil settings are provisional. Controlled matched fixtures establish new opportunities; sustained balance and owner feel remain open. [Chain-feel handoff](../../docs/handoffs/2026-12-20-blobquake-chain-feel.md).
+
+## Pressure idle motion and Wild Blob reveal — 20 December 2026
+
+Authority for MP3D-046 is the owner's feedback “underwhelming, needs more animation even while idling for the different states. also, when it fills, an animation must make it clear that the joker blob is a result of the player filling the meter” in Creative Manager chat `01a28e72-50d6-7dc2-87dc-c9695f9df9f8`, conveyed in acceptance `ccd6a72e-e81a-470c-8443-f9d78de76c26`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-046 | Confirmed decision | Strengthen idle motion across all six pressure states and clearly link the full gauge to the earned rainbow Wild Blob (referred to as Joker in the owner's feedback) using a visible transfer animation. Retain the mechanics and scoring in MP3D-042–045. |
+
+The accepted local implementation waits for the actual shooter, sends twin visual trails from the dial along the rails, and marks arrival with a colored impact ring and squash. A quick aim reveals Wild immediately and accelerates remaining travel without delaying input. Exact paths, effects and timing are implementation choices. [Wild transfer handoff](../../docs/handoffs/2026-12-20-blobquake-wild-transfer.md).
+
+## Player motivation — 20 December 2026
+
+Authority for MP3D-047 is the owner's agreement “E supported by A and B” and request “relay all this to the project manager and lets start to plan”, via Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, decision `ff9df49e-db00-4542-a92a-46c4899c0933`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-047 | Confirmed experience goal | Desired player memory: “You should have seen the chain reaction I just caused!” (E), supported by tactile satisfaction (A) and comedy (B). Recognizable player setup and surprising outcome, with calm → anticipation → impact → surprise → satisfaction → calm. |
+
+The [player motivation plan](PLAYER-MOTIVATION.md) is a proposal for validating the goal. The P0–P4 roadmap, ownership and gates await approval. MP3D-045 remains the confirmed chain-feel playtest direction.
+
+## Springy pressure dial — 20 December 2026
+
+Authority for MP3D-048 is the owner's feedback “awesome, but also the meter, should jump in a more fun way. in idle and in increasing animation” in Creative Manager chat `01a28e72-50d6-7dc2-87dc-c9695f9df9f8`, conveyed in acceptance `6d1d2ac6-fda8-4533-80ed-3baaedc55b31`.
+
+Later the same day the owner refined the idle motion in that chat: “idle hops are too much, especially on lower levels”, conveyed in acceptance `f28677ea-ef03-4bd4-b450-8c9a46d28ae1`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-048 | Confirmed decision, refined 20 December | Give the pressure dial playful jumping animation at idle and when pressure increases. Keep idle motion calmer across the six levels, especially the lower levels, while retaining the two-stage gain bounce. Preserve the Twin Elbows rail mounts, Wild reveal and existing meter/score behavior. |
+
+The original [dial bounce implementation](../../docs/handoffs/2026-12-20-blobquake-dial-bounce.md) is historical evidence. The accepted local [quieter idle refinement](../../docs/handoffs/2026-12-20-blobquake-calm-idle.md) reduces idle hop, needle flick and rebound and lengthens the pauses. Amplitudes, rhythm and exact timing remain artistic choices for owner playtest.
+
+## Ultimate table tip — 20 December 2026
+
+Authority for MP3D-049 is the owner's direct PM chat request “ultimate blast should end with the table flipping forward a bit, to send the blobs towards the end of the table (opposite of circle)”, recorded in PM assignment `cac58075-ed34-4842-9e9b-5fbe79479fbc`.
+
+Later the same day the owner clarified “tilt too early. do it after the schoickwave moves are done”, recorded in PM assignment `1f82b306-2cca-4e1e-8497-4f1662beeaca`.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-049 | Confirmed decision, refined 20 December | Finish an Ultimate blast with a slight forward tilt of the table only after all shockwave-driven motion and follow-on waves/chains have settled. Surviving blobs roll physically downhill toward the far end, away from the shooting circle. The table returns level and settles again before spawning. Retain the Ultimate award, natural contacts/chains, Wild eligibility and subtle circle protection (MP3D-015/025/043/045). |
+
+The accepted timing correction waits for the ordinary physical settlement gate, including 27 uninterrupted quiet simulation steps after all motion and waves, then starts the pending tilt. A second settlement gate follows the return to level. Peak pitch 6.923°, duration 1.05 s, force, speed cap, overlapping-wave handling and pitch-only zoom remain provisional. The original upright 30°/27° viewpoint is restored exactly at level. The earlier immediate post-wave timing remains historical in the [same handoff, dated correction](../../docs/handoffs/2026-12-20-blobquake-ultimate-table-tip.md#timing-correction--2026-12-20-wait-for-complete-physical-settlement).

@@ -10,8 +10,9 @@ function scenario(targets = []) {
   return game;
 }
 
-function compareShot(targets, aim) {
+function compareShot(targets, aim, charge=0) {
   const game = scenario(targets);
+  game.charge=charge;
   const initial = JSON.stringify({ ...game, discovered: [...game.discovered] });
   const path = predictShot(game, aim);
   assert.equal(JSON.stringify({ ...game, discovered: [...game.discovered] }), initial);
@@ -19,13 +20,14 @@ function compareShot(targets, aim) {
   const actual = new PoolGame({ random: () => 0 });
   actual.balls = game.balls.map(b => ({ ...b }));
   actual.nextId = game.nextId;
+  actual.charge=charge;
   const id = actual.currentId;
   let consumed;
   const merge = actual.merge.bind(actual);
-  actual.merge = (i, j) => {
+  actual.merge = (i, j, value) => {
     const source = [actual.balls[i], actual.balls[j]].find(b => b.id === id);
     if (source) consumed = { x: source.x, z: source.z };
-    merge(i, j);
+    merge(i, j, value);
   };
   assert.ok(actual.shoot(aim.dx, aim.dz, aim.power));
   for (const p of path.slice(1)) {
@@ -40,6 +42,17 @@ function compareShot(targets, aim) {
 }
 
 const straight = power => ({ dx: 0, dz: -1, power });
+
+test('Wild Blob prediction treats an unequal collision as a terminating merge, including after a bank', () => {
+  const direct=compareShot([[16,0,2.1]],straight(.7),5);
+  assert.equal(direct.at(-1).kind,'merge');
+  const dots=sampleAimPath(direct,.54);
+  assert.equal(dots.at(-1).kind,'merge');
+  assert.ok(dots.every(p=>!p.outgoing));
+  const bank=compareShot([[4,1.65,.3]],{dx:1,dz:-1,power:.85},5);
+  assert.equal(bank.at(-1).kind,'merge');
+  assert.ok(bank.some(p=>p.kind==='contact'));
+});
 
 test('weak aim stops before a cushion; full power reaches the far end and returns along the live path', () => {
   const weak = compareShot([], straight(.08));

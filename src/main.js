@@ -64,10 +64,9 @@ progression.record({type:'discovery',count:game.discovered.size});
 function styleMessage() {
   const { shot, charge } = game;
   if (game.phase === 'gameover') return '';
-  if (shot?.discharged) return 'BOOM! ×2 this shot · ×1.4 next';
-  if (game.implosion) return 'Pulling blobs in…';
-  if (shot?.charge === fullCharge) return 'Charged! Blast on contact';
-  if (charge === fullCharge) return shot ? '×2 blast ready for the next shot!' : '×2 charged · Hit any blob!';
+  if (shot?.discharged) return 'Wild match! ×2 shot · ×1.4 next';
+  if (game.wildBall) return 'Wild Blob · Hit any blob!';
+  if (charge === fullCharge) return 'Wild Blob ready next · ×2';
   if (shot && charge > shot.charge) {
     const reason = shot.banked ? (shot.merges > 1 ? 'Bank + chain' : 'Bank merge') : 'Chain merge';
     return `${reason} · ×${styleMultiplier(charge).toFixed(1)} next shot`;
@@ -115,7 +114,8 @@ function syncHud() {
   const warning = game.spawnWarning && game.phase !== 'gameover';
   const message = styleMessage();
   if (game.phase !== lastPhase || warning !== lastSpawnWarning || message !== lastStyleMessage) {
-    status.textContent = game.phase === 'gameover' ? 'Shooting circle blocked' : warning ? 'Keep the shooting circle clear!' :
+    status.textContent = game.phase === 'gameover' ? 'Shooting circle blocked' : warning ?
+      (game.wildBall ? 'Wild Blob · Hit any · Clear circle' : 'Keep the shooting circle clear!') :
       message || (game.phase === 'moving' ? 'Blobs rolling…' : 'Drag back, release · Keep circle clear');
     lastStyleMessage = message;
     status.classList.toggle('spawn-warning', warning);
@@ -126,7 +126,7 @@ function syncHud() {
 
 function syncNextSize() {
   if(!view.viewWidth||!view.viewHeight) return;
-  const size=nextPortraitSize(view.camera,view.viewWidth,view.viewHeight,game.nextValue,game.settings);
+  const size=nextPortraitSize(view.levelCamera,view.viewWidth,view.viewHeight,game.nextValue,game.settings);
   nextBall.style.setProperty('--next-width',`${size.canvasWidth}px`);
   nextBall.style.setProperty('--next-height',`${size.canvasHeight}px`);
   nextBall.style.setProperty('--next-padding-bottom',`${size.bottomPadding}px`);
@@ -236,9 +236,7 @@ function animate(now) {
 
   while (accumulatedTime >= config.fixedStep) {
     const moving = game.phase === 'moving';
-    const pulling = !!game.implosion;
     game.step(config.fixedStep);
-    if (pulling && game.shot?.discharged) audio.playBlast();
     if (moving) view.trackMotion(game.balls);
     accumulatedTime -= config.fixedStep;
   }

@@ -37,7 +37,7 @@ test('approved achievement catalog totals 6000 XP and each level/unlock boundary
   assert.equal(p.select('made-up'),false);
 });
 
-test('real two-merge chain earns 100 XP once, unlocks Crystal, persists alongside independent discoveries and resets cleanly',()=>{
+test('real two-merge chain and launch escape earn 125 XP once, unlock Crystal, persist and reset cleanly',()=>{
   const {game,progress,storage,rewards}=fixture('classic',[2,4]);
   game.highest=4;
   game.balls.push(game.createBall(2,0,3.8),game.createBall(4,0,3.02));
@@ -46,14 +46,14 @@ test('real two-merge chain earns 100 XP once, unlocks Crystal, persists alongsid
   assert.equal(storage.getItem(progressionKey),saveBefore);
   assert.equal(progress.xp,0);
   assert.equal(game.shoot(0,-1,.44),true);settle(game);
-  assert.equal(game.score,12);assert.equal(progress.xp,100);assert.equal(progress.level,2);
-  assert.deepEqual(rewards.flatMap(r=>r.achievements.map(a=>a.name)),['First Contact','Meet the Family','Double Trouble']);
+  assert.equal(game.score,12);assert.equal(progress.xp,125);assert.equal(progress.level,3);
+  assert.deepEqual(rewards.flatMap(r=>r.achievements.map(a=>a.name)),['First Contact','Meet the Family','Double Trouble','Close Call']);
   assert.deepEqual(rewards.flatMap(r=>r.tables.map(a=>a.id)),['crystal']);
   assert.equal(progress.select('crystal'),true);
   const saved=new PlayerProgression(storage);
-  assert.equal(saved.xp,100);assert.equal(saved.selectedTable,'crystal');assert.deepEqual(loadDiscoveries(storage),[2,4,8]);
-  game.setTable('crystal');assert.equal(game.score,0);assert.equal(game.highest,2);assert.equal(progress.xp,100);assert.equal(game.tableId,'crystal');
-  saved.record({type:'discovery',count:3});assert.equal(saved.xp,100,'one-time credit');
+  assert.equal(saved.xp,125);assert.equal(saved.selectedTable,'crystal');assert.deepEqual(loadDiscoveries(storage),[2,4,8]);
+  game.setTable('crystal');assert.equal(game.score,0);assert.equal(game.highest,2);assert.equal(progress.xp,125);assert.equal(game.tableId,'crystal');
+  saved.record({type:'discovery',count:3});assert.equal(saved.xp,125,'one-time credit');
 });
 
 test('three actual Pinball bumper contacts earn Pinball Wizard without counting them as cushions',()=>{
@@ -110,16 +110,21 @@ test('run-specific counters restart while lifetime totals, single-shot escapes a
   assert.equal(p.run.banks,1);
   p.record({type:'run',table:'volcano'});p.record(merge);assert.equal(p.stats.volcanoWaves,2);
   p.record({type:'board',values:[512,1024,2048]});assert.equal(p.stats.bigThree,1);
-  p.record({type:'wave-start',shotWaves:4,power:.05,z:3,panicWave:true});assert.equal(p.stats.shotWaves,4);assert.equal(p.stats.panicWave,1);
+  p.record({...merge,shotWaves:4,power:.05,z:3,panicWave:true});assert.equal(p.stats.shotWaves,4);assert.equal(p.stats.panicWave,1);
 });
 
-test('a separately triggered style blast counts one physical wave and no merge or phantom points',()=>{
-  const {game,progress,events}=fixture();game.charge=5;game.currentBall.z=.71;
-  game.balls.push(game.createBall(4,0,0),game.createBall(8,1.8,.35),game.createBall(16,2.8,-1));
-  game.shoot(0,-1,.3);settle(game);
-  assert.equal(events.filter(e=>e.type==='wave-start').length,1);
-  assert.equal(progress.stats.waves,1);assert.equal(progress.stats.merges,0);assert.equal(progress.stats.totalScore,0);
-  assert.equal(game.score,0);assert.ok(progress.earned.has('waves-1'));
+test('Wild Blob credits actual merge points, and only its sufficiently large result counts a normal physical wave',()=>{
+  for(const [target,expectedWaves] of [[4,0],[16,1]]){
+    const {game,progress,events}=fixture();game.charge=5;game.currentBall.z=.71;
+    game.balls.push(game.createBall(target,0,0));
+    game.shoot(0,-1,.3);settle(game);
+    assert.equal(events.filter(e=>e.type==='merge').length,1);
+    assert.equal(events.filter(e=>e.type==='wave-end').length,expectedWaves);
+    assert.equal(progress.stats.waves,expectedWaves);assert.equal(progress.stats.merges,1);
+    assert.equal(progress.stats.totalScore,target*4);assert.equal(game.score,target*4);
+    assert.equal(progress.earned.has('waves-1'),Boolean(expectedWaves));
+    assert.ok(progress.earned.has('merges-1'));
+  }
 });
 
 test('all sixty milestone reducers can award their exact XP once and preserve the max level on reload',()=>{

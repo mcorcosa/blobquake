@@ -371,6 +371,8 @@ function sheenMaterial(value, reaction = 'idle') {
         skinSurface: { value: skinTextures(value, reaction).surfaceMap },
         finishKind: { value: { opal: 1, smoked: 2, cosmic: 3 }[finish] ?? 0 },
         gelGlow: { value: .16 },
+        wildGel: { value: 0 },
+        wildTime: { value: 0 },
       },
       vertexShader: gelVertexShader + `
         varying vec3 surfaceNormal;
@@ -391,6 +393,8 @@ function sheenMaterial(value, reaction = 'idle') {
         uniform sampler2D skinSurface;
         uniform float finishKind;
         uniform float gelGlow;
+        uniform float wildGel;
+        uniform float wildTime;
         varying vec3 surfaceNormal;
         varying vec3 eyeDirection;
         varying vec2 skinUV;
@@ -445,6 +449,16 @@ function sheenMaterial(value, reaction = 'idle') {
           } else {
             jewel += coreTint * gelGlow * (.18 + rim * .22 + lower * .21);
           }
+          if (wildGel > .5) {
+            // A luminous flowing spectrum in body-local space, using the same
+            // face surface mask and deforming geometry as every ordinary blob.
+            vec3 p = normalize(localGel);
+            float hue = .5 + atan(p.y + .001, p.x + .001) / 6.283185
+              + p.z * .37 + .10 * sin(p.x * 5.0 + p.z * 3.0) + wildTime * .13;
+            vec3 rainbow = clamp(abs(mod(hue * 6.0 + vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0);
+            rainbow = mix(vec3(.12), rainbow, .92);
+            jewel = rainbow * (.94 + rim * .48 + lower * .32) + vec3(.12 + edge * .29);
+          }
           // Narrow diagonal softbox streaks stay near the upper/side shoulders.
           vec2 h = n.xy - vec2(-.52, .68);
           float leftWet = exp(-square((h.x + h.y * .52) * 4.5) - square((h.y - h.x * .50) * 10.0));
@@ -461,6 +475,7 @@ function sheenMaterial(value, reaction = 'idle') {
           wet *= bareGel * bareGel;
           vec3 lightColor = mix(jewel, vec3(1.0, .98, .93), wet * .95);
           float amount = bareGel * clamp((finishKind == 2.0 ? .79 : .65) + rim * .22 + lower * .12 + edge * .12 + wet * .42, 0.0, .97);
+          if (wildGel > .5) amount = bareGel * clamp(.90 + rim * .07 + wet * .08, 0.0, .98);
           gl_FragColor = vec4(lightColor, amount);
           #include <colorspace_fragment>
         }`,
@@ -539,12 +554,52 @@ export function prepareBlobSkin(value,reaction,stage,renderer) {
   }
 }
 
+export function availableBlobPreparationStage(value,reaction) {
+  const key=`${value}:${reaction}`;
+  if(!skinMaps.has(key)) return 0;
+  return gelSamples.has(key)?2:1;
+}
+
 export function likelyBlobSkins(game) {
-  if(game.phase!=='ready'||!game.currentBall) return [];
-  const shooter=game.currentBall.value;
+  if(game.phase!=='ready') return [];
+  const current=game.currentBall;
+  if(!current) return [];
+  const shooter=current.value;
   const counts=new Map();
   for(const ball of game.balls) counts.set(ball.value,(counts.get(ball.value)??0)+1);
+  if (game.wildBall) {
+    const targets=game.balls.filter(b=>b!==current && b.value<2048)
+      .map(b=>({value:b.value,gap:Math.hypot(b.x-current.x,b.z-current.z)-b.radius}))
+      .sort((a,b)=>a.gap-b.gap);
+    const results=[...new Set(targets.map(b=>b.value*2))];
+    const plan=[[shooter,'aim'],[shooter,'roll'],...results.slice(0,5).map(v=>[v,'merge'])];
+    if(results.length) plan.push([results[0],'idle']);
+    return plan.slice(0,8);
+  }
   const eligible=value=>value<2048&&((counts.get(value)??0)>=2 || ((counts.get(value)??0)>0&&value===game.nextValue));
+  if(game.balls.length>=12) {
+    // A dense board can merge several pairs during one physics tick. Rank
+    // actual nearby equal pairs, and prepare their merge faces before idle
+    // variants. Keep the same eight-reaction budget as the sparse planner.
+    const gaps=new Map();
+    for(let i=0;i<game.balls.length;i++) for(let j=i+1;j<game.balls.length;j++) {
+      const a=game.balls[i],b=game.balls[j];
+      if(a.value!==b.value||a.value>=2048) continue;
+      const gap=Math.hypot(a.x-b.x,a.z-b.z)-a.radius-b.radius;
+      gaps.set(a.value,Math.min(gaps.get(a.value)??Infinity,gap));
+    }
+    const ordered=[...gaps.keys()].sort((a,b)=>gaps.get(a)-gaps.get(b));
+    if(eligible(shooter)) ordered.unshift(shooter);
+    const results=[...new Set(ordered.filter(eligible).map(v=>v*2))];
+    // An already-present higher tier can absorb one of these results before
+    // the first frame; prioritize the highest plausible extra chain face.
+    const chain=results.filter(v=>v<2048&&counts.has(v)&&!results.includes(v*2)).sort((a,b)=>b-a)[0];
+    if(chain) results.splice(Math.min(5,results.length),0,chain*2);
+    const plan=results.slice(0,7).map(v=>[v,'merge']);
+    plan.push([shooter,'aim'],[shooter,'roll']);
+    if(results.length) plan.push([results[0],'idle']);
+    return plan.slice(0,8);
+  }
   const result=[shooter,...counts.keys()].find(eligible);
   const first=result===undefined?null:result*2;
   const chain=first&&first<2048&&counts.has(first)?first*2:null;

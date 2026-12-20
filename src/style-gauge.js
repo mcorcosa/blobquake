@@ -1,103 +1,132 @@
 import { fullCharge, styleMultiplier } from './game.js';
+import { createTwinElbows, disk } from './twin-elbows.js';
 
-const tau = Math.PI * 2;
 const clamp = x => Math.max(0, Math.min(1, x));
 const ease = t => t * t * (3 - 2 * t);
+const pulse = t => t > 0 && t < 1 ? Math.sin(Math.PI * t) : 0;
 
-function disk(ctx, x, y, radius, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, tau);
-  ctx.fill();
+const fills = [.08, .27, .52, .72, .85, .96];
+
+const rest = { x: 0, y: 0, sx: 1, sy: 1, tilt: 0, lines: 0, flick: 0 };
+const arc = t => t > 0 && t < 1 ? 4 * t * (1 - t) : 0;
+const idleStrength = [.045, .075, .115, .19, .30, .41];
+const idlePause = charge => 4.5 - .6 * charge;
+
+// All pose coordinates use the unscaled elbow artwork. Idle hops alternate
+// direction, vary in timing and leave real pauses, including at full charge.
+function createMeterHop() {
+  let pose = rest, previous = rest, began = -1, next, flickScale = 0;
+  let strength = 0, duration = .6, direction = 1, sequence = 0, gain = false;
+  return (charge, delta, time) => {
+    next ??= time + idlePause(charge);
+    // Let the current pose settle through a drain, then wait at the new level.
+    if (delta < 0) next = Math.max(began + duration, time + .8) + idlePause(charge);
+    if (delta > 0 || time >= next) {
+      const rapid = gain && time - began < .46;
+      gain = delta > 0;
+      const variation = (++sequence * .618034) % 1;
+      strength = gain ? 1 + .10 * Math.min(2, delta - 1 + Number(rapid))
+        : idleStrength[charge] * (.92 + variation * .16);
+      flickScale = gain ? 0 : (charge > 2 ? -1 : 1) * strength;
+      direction *= -1;
+      duration = gain ? .90 : .62 + .18 * variation;
+      previous = pose;
+      began = time;
+      next = time + duration + idlePause(charge) * (.92 + .16 * variation);
+    }
+    const t = (time - began) / duration;
+    if (t >= 1) return pose = rest;
+    const windup = pulse(t / .21);
+    const jump = arc((t - .15) / .42);
+    const landing = pulse((t - .52) / .16);
+    const rebound = arc((t - .625) / .24) * (gain ? 1 : .24);
+    const tap = pulse((t - .82) / .15) * (gain ? 1 : .24);
+    const press = strength * (windup + .71 * landing + .23 * tap);
+    const lift = strength * (jump + .46 * rebound);
+    const poseAtTime = {
+      x: direction * strength * (3 * jump - 1.55 * rebound),
+      y: 6.7 * press - 7.7 * lift,
+      sx: 1 + .12 * press - .115 * lift,
+      sy: 1 - .315 * press - .255 * lift,
+      tilt: direction * strength * (.176 * jump - .058 * windup - .10 * rebound),
+      lines: gain ? pulse((t - .16) / .35) + .80 * pulse((t - .53) / .21) : 0,
+      flick: flickScale * (.145 * jump - .08 * landing + .037 * rebound),
+    };
+    // A chain can score again in midair. Wind back from the current pose.
+    if (previous !== rest && t < .105) {
+      const blend = ease(clamp(t / .105));
+      for (const key in poseAtTime) poseAtTime[key] = previous[key] + (poseAtTime[key] - previous[key]) * blend;
+    }
+    pose = poseAtTime;
+    return pose;
+  };
 }
 
-// Coordinates and windows follow the two glass pipes in gauge.png (1072 × 208).
+// The shot owns charge. This clock only interpolates its appearance and never
+// restarts a burst when a table or viewport change rebuilds the glass.
+export function createPressureMotion() {
+  const hop = createMeterHop();
+  let target = 0, start = 0, level = 0, startNeedle = 0, needle = 0;
+  let changed = -10, previous = 0, distance = 0, boost = 1, discharge = false, gained = false;
+  return (charge, time) => {
+    const pose = hop(charge, charge - target, time);
+    if (charge !== target) {
+      gained = charge > target;
+      discharge = target === fullCharge && charge === 2;
+      start = level;
+      startNeedle = needle;
+      target = charge;
+      changed = time;
+      boost = 0;
+    }
+    const age = Math.max(0, time - changed);
+    const rising = target > start;
+    const t = ease(clamp(age / (discharge ? .42 : rising ? .55 : .8)));
+    level = start + (target - start) * t;
+    const low = Math.floor(level);
+    const fill = fills[low] + ((fills[low + 1] ?? fills[low]) - fills[low]) * (level - low);
+    const nextBoost = ease(clamp(age / (discharge ? .48 : .69)));
+    distance += Math.min(.1, time - previous) * (24 + level * 12)
+      + (nextBoost - boost) * (rising ? 28 : discharge ? -42 : -12);
+    previous = time;
+    boost = nextBoost;
+
+    // Envelopes use time since the actual transition, never a looping phase.
+    const impact = target === fullCharge ? pulse((age - .2) / .56) ** 2 : 0;
+    const recoil = discharge ? pulse(age / .55) ** 2 : 0;
+    const hot = clamp(level - 4);
+    const boiling = clamp(level - 3);
+    const breath = .5 + .5 * Math.sin(time * 5.2);
+    const puff = boiling * Math.sin(time * (2.65 + .9 * hot)) ** 6;
+    const shake = boiling * (.65 - .36 * hot) + puff * (1 - hot)
+      + 1.65 * impact + recoil;
+    const delay = Math.max(0, age - (rising ? .16 : 0));
+    const spring = 1 - Math.exp(-7 * delay) * Math.cos(10 * delay);
+    needle = startNeedle + (target - startNeedle) * spring;
+    if (gained) needle += .16 * pulse((age - .2) / .36) - .3 * pulse(age / .16);
+    return {
+      time, level, fill, distance, hot, boiling, breath, shake, impact, recoil, puff, pose,
+      needle: Math.max(-.22, Math.min(fullCharge + .28, needle + pose.flick + Math.min(shake, .84) * .07 * Math.sin(time * 51))),
+      surge: rising ? 1 - boost : boost,
+      gulp: rising ? pulse(boost) : 0,
+      lobes: clamp((level - 2) * 1.3),
+      swelling: clamp((level - 2) / 3) * (.52 + .69 * breath) + .21 * impact + .13 * puff,
+      glow: clamp(hot * (.42 + .58 * breath) + impact * .6),
+    };
+  };
+}
+
 export function createStyleGauge(host) {
   const meter = document.querySelector('#style-multiplier');
   const gauge = document.createElement('div');
   gauge.className = 'style-gauge';
   gauge.setAttribute('aria-hidden', 'true');
-  const canvas = document.createElement('canvas');
-  canvas.width = 1072;
-  canvas.height = 208;
-  gauge.append(canvas);
   host.append(gauge);
-  const c = canvas.getContext('2d');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  const curve = 'M 43 198 L 43 176 C 43 139 72 117 114 117 L 244 117 C 296 117 312 136 380 136';
-  path.setAttribute('d', curve);
-  const pipe = new Path2D(curve);
-  const length = path.getTotalLength();
-  const points = Array.from({ length: Math.ceil(length) + 1 }, (_, i) => path.getPointAtLength(i));
-  const windows = new Path2D();
-  windows.rect(16, 87, 178, 111);
-  windows.rect(237, 90, 137, 80);
+  const elbows = createTwinElbows(gauge);
   const needle = new Path2D('M -4 -10 L 63 -2 Q 68 0 63 2 L -4 10 Z');
   const tick = new Path2D('M 52 0 H 67');
 
-  // Use one reusable bubble sprite and a local seed, independent of the spawn RNG.
-  const sprite = document.createElement('canvas');
-  sprite.width = sprite.height = 24;
-  const gloss = sprite.getContext('2d');
-  const gradient = gloss.createRadialGradient(10, 10, 0, 10, 10, 13);
-  gradient.addColorStop(0, '#006c3630');
-  gradient.addColorStop(.58, '#00683077');
-  gradient.addColorStop(.82, '#dbff92bf');
-  gradient.addColorStop(1, '#0eb54555');
-  disk(gloss, 12, 12, 12, gradient);
-  disk(gloss, 8, 6, 3, '#fff');
-  disk(gloss, 15, 5, 1.4, '#ffffffcc');
-  let seed = 101;
-  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  const bubbles = [0, 1].map(() => Array.from({ length: 37 }, (_, i) => ({
-    pos: (i * .618034 + .2) % 1, r: 2.7 + rand() ** 1.6 * 6.6,
-    offset: rand() * 18 - 9, speed: .78 + .45 * rand(), wave: rand() * tau,
-  })));
-
-  function flow(side, time, distance, power, surge, release, flash) {
-    c.save();
-    if (side) { c.translate(1070, 0); c.scale(-1, 1); }
-    c.clip(windows);
-    c.strokeStyle = '#03ad40e8';
-    c.lineWidth = 31;
-    c.stroke(pipe);
-    c.translate(0, -5);
-    c.strokeStyle = '#006a3a68';
-    c.lineWidth = 21;
-    c.stroke(pipe);
-    c.translate(0, 16);
-    c.strokeStyle = '#75ff655e';
-    c.lineWidth = 8;
-    c.stroke(pipe);
-    c.translate(0, -11);
-    c.globalCompositeOperation = 'lighter';
-    c.strokeStyle = `rgba(128,85,0,${.35 * power + .38 * surge + .22 * flash})`;
-    c.lineWidth = 31;
-    c.stroke(pipe);
-    if (surge || release) {
-      const t = release ? 1 - release : surge;
-      const p = points[Math.round(length * t)];
-      const pulse = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, 90);
-      pulse.addColorStop(0, '#d9ff9abb');
-      pulse.addColorStop(1, '#96ed3d00');
-      c.globalAlpha = clamp(6 * Math.min(t, 1 - t));
-      c.strokeStyle = pulse;
-      c.stroke(pipe);
-    }
-    c.globalCompositeOperation = 'source-over';
-    bubbles[side].forEach(({ pos, r, offset, speed, wave }, i) => {
-      const u = pos + distance * speed / length;
-      const s = (u - Math.floor(u)) * length;
-      const j = Math.floor(s), v = s - j, p = points[j], next = points[j + 1];
-      const nx = next.x - p.x, ny = next.y - p.y;
-      const d = (offset + 2.4 * Math.sin(wave + time * 2)) * Math.min(1, (15 - r) / 10);
-      c.globalAlpha = clamp(s / 13) * clamp((length - s) / 12) * (i < 21 ? .87 : clamp(.65 * power + flash + surge));
-      c.drawImage(sprite, p.x + nx * v - ny * d - r, p.y + ny * v + nx * d - r, 2 * r, 2 * r);
-    });
-    c.restore();
-  }
-
-  function dial(value, flash) {
+  function dial(c, { needle: value, glow, hot }) {
     const start = Math.PI * .8, span = Math.PI * 1.4;
     c.save();
     c.translate(535, 111);
@@ -107,9 +136,16 @@ export function createStyleGauge(host) {
     face.addColorStop(.9, '#e6bb86');
     face.addColorStop(1, '#8e572a');
     disk(c, 0, 0, 75.5, face);
+    if (hot > 0) {
+      c.save();
+      c.globalAlpha = hot;
+      disk(c, 0, 0, 75.5, '#fff15d88');
+      disk(c, 0, 0, 55, '#fff8acaa');
+      c.restore();
+    }
     c.lineCap = 'round';
     c.lineWidth = 8;
-    for (const [amount, color] of [[fullCharge, '#9b682c7d'], [value, flash ? '#ed4e13' : '#91b30a']]) {
+    for (const [amount, color] of [[fullCharge, '#9b682c7d'], [value, hot ? '#ee821b' : '#91b30a']]) {
       if (amount <= 0) continue;
       c.strokeStyle = color;
       c.beginPath();
@@ -136,41 +172,28 @@ export function createStyleGauge(host) {
     disk(c, 0, 4, 13, '#934821');
     disk(c, 0, 3, 10, '#ffa122');
     disk(c, -3, 0, 4, '#fff1aa');
-    if (flash) {
-      c.globalAlpha = flash;
-      c.strokeStyle = '#faff88';
-      c.shadowColor = '#e0ff5f';
-      c.shadowBlur = 16;
+    if (glow) {
+      c.globalAlpha = glow;
+      c.strokeStyle = '#fff988';
+      c.shadowColor = '#ffb500';
+      c.shadowBlur = 7;
       c.beginPath();
-      c.arc(0, 0, 84, 0, tau);
+      c.arc(0, 0, 81, 0, Math.PI * 2);
       c.stroke();
     }
     c.restore();
   }
 
-  let target = 0, from = 0, value = 0, distance = 0, changeAt = -1, last = -1;
-  return (charge, time) => {
+  const motion = createPressureMotion();
+  let target = 0, last = -1;
+  function draw(charge, time) {
     if (charge !== target) {
-      from = value;
       target = charge;
-      changeAt = time;
       meter.value = '×' + styleMultiplier(charge).toFixed(1);
       meter.classList.toggle('full', charge === fullCharge);
     } else if (time - last < .032) return;
-    const age = time - changeAt;
-    const increasing = target > from;
-    const delay = Math.max(0, age - (increasing ? .2 : 0));
-    const spring = 1 - Math.exp(-7 * delay) * Math.cos(10 * delay);
-    value = Math.max(0, Math.min(fullCharge + .1, from + (target - from) * spring));
-    const progress = clamp(age / .59);
-    const power = (from + (target - from) * ease(progress)) / fullCharge;
-    const surge = increasing && progress < 1 ? progress : 0;
-    const release = !increasing && progress < 1 ? progress : 0;
-    const flash = target === fullCharge ? .7 + .25 * Math.sin(time * 9) : 0;
-    distance += Math.min(.1, time - last) * (29 + power * 48 + 1100 * surge * (1 - surge) - 2000 * release * (1 - release));
     last = time;
-    c.clearRect(0, 0, canvas.width, canvas.height);
-    for (const side of [0, 1]) flow(side, time, distance, power, surge, release, flash);
-    dial(value, flash);
-  };
+    elbows.animate(motion(charge, time), dial);
+  }
+  return { draw, resize(layout) { last = -1; return elbows.resize(layout); } };
 }

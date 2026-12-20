@@ -20,6 +20,9 @@ export function registerJellyImpact(motion, previousVx, previousVz, ball, waveHi
   if (waveHit || delta > 1.15 && (Math.hypot(previousVx, previousVz) > .3 || ball.reaction === 'surprise' || ball.reaction === 'terror')) {
     const strength = waveHit ? clamp(delta / 5, .28, 1) : clamp(delta / 9, 0, 1);
     motion.impact = Math.max(motion.impact, strength);
+    motion.alongVelocity -= strength * 1.55;
+    motion.crossVelocity += strength * 1.10;
+    motion.heightVelocity -= strength * .60;
     if (waveHit) {
       motion.waveRecoil = Math.max(motion.waveRecoil, strength);
       motion.yaw = Math.atan2(ball.vx - previousVx, ball.vz - previousVz);
@@ -30,6 +33,15 @@ export function registerJellyImpact(motion, previousVx, previousVz, ball, waveHi
     return strength;
   }
   return 0;
+}
+
+export function registerMergeRecoil(motion, ball, impact, chain=1) {
+  const strength=clamp(.24+.54*impact+.10*Math.min(3,chain-1),0,1);
+  if(Math.hypot(ball.vx,ball.vz)>.04) motion.yaw=Math.atan2(ball.vx,ball.vz);
+  motion.impact=Math.max(motion.impact,strength);
+  motion.alongVelocity-=strength*2.7;
+  motion.crossVelocity+=strength*1.65;
+  motion.heightVelocity-=strength*.9;
 }
 
 function spring(motion, axis, target, step) {
@@ -108,7 +120,7 @@ function makeTrailMesh(limit) {
       varying float ribbonX;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
-        floorPosition = world.xz;
+        floorPosition = position.xz;
         tint = tintColor;
         fade = wetness;
         ribbonX = across;
