@@ -11,9 +11,15 @@ const dialScale = .24;
 export function fitTwinElbows(camera, arena, width, height, projectedAnchor) {
   const edge = (1 - projectedAnchor.y) * height / 2;
   const railScale = projectedAnchor.x * width / 290;
-  const dialY = arena.id === 'butterfly' ? -15 : -22;
-  const headroom = 114 * dialScale - dialY;
-  const scale = Math.min(railScale, edge * .985 / headroom);
+  const plateFont=Math.min(12.5,Math.max(9.5,edge*.255),edge*.40);
+  const plateHeight=plateFont*1.20;
+  const linkGap=Math.max(2.4,Math.min(3.5,edge*.075));
+  const stackBelow=plateHeight+linkGap+1.4;
+  const scale=Math.min(railScale,edge*.985/(114*dialScale+22));
+  const dialSize=Math.min(dialScale,Math.max(.03,(edge-stackBelow-1.6)/(208*scale)));
+  const collarX=34*dialSize/dialScale;
+  const dialY=-stackBelow/scale-94*dialSize;
+  const headroom=114*dialSize-dialY;
   // Keep the joint fixed on the table when the dial must shrink vertically.
   const x = socketX[arena.id] * railScale / scale;
   const v = camera.position.clone();
@@ -40,9 +46,9 @@ export function fitTwinElbows(camera, arena, width, height, projectedAnchor) {
       const sin = Math.sin(angle), cos = Math.cos(angle);
       const u = x + sin * 12, v = y - cos * 12;
       const high = Math.min(dialY - 5, -23);
-      const path = `M 34 ${dialY} C ${u * .23 + 27} ${dialY} ${u * .4 + 11} ${high} ${u - (x - 33) * .41} ${high}
+      const path = `M ${collarX} ${dialY} C ${u * .23 + collarX*.79} ${dialY} ${u * .4 + collarX*.32} ${high} ${u - (x - collarX) * .41} ${high}
         C ${u - 3} ${high} ${u + sin * 8} ${v - cos * 8} ${u} ${v} L ${x} ${y}`;
-      const dialBottom = edge + (dialY + (208 - 114) * dialScale) * scale;
+      const dialBottom = edge + (dialY + (208 - 114) * dialSize) * scale;
       // On short playfields the far row can rise over the mounting points.
       // Let WebGL occlude the sockets and seat them on the outer rail edge.
       const setback = height < width * 4 / 3 ? (arena.id === 'classic' ? 4 : 6) : 0;
@@ -54,7 +60,7 @@ export function fitTwinElbows(camera, arena, width, height, projectedAnchor) {
         if (p.x < 0) break;
         rail.push(p);
       }
-      return { x, y, angle, dialY, path, scale, edge, headroom, dialBottom, setback, rail };
+      return { x, y, angle, dialY, path, scale, edge, headroom, dialBottom, setback, rail, plateFont, plateHeight, linkGap, dialSize, collarX };
     }
     a = b;
   }
@@ -263,18 +269,57 @@ function lightning(c, wall, time, side, hot, transform, ceiling) {
 // strip. The original resting base is the lowest safe landing position.
 export function fitMeterPose(rig, pose) {
   const c = pose.sy * Math.cos(pose.tilt), s = pose.sx * Math.abs(Math.sin(pose.tilt));
-  const above = Math.max(114*c, 102*c + 62*s, 86*c + 95*s, 78*c + 126*s, 48*c + 160*s) * dialScale;
-  const below = Math.max(94*c + 125*s, 48*c + 160*s) * dialScale;
+  const above = Math.max(114*c, 102*c + 62*s, 86*c + 95*s, 78*c + 126*s, 48*c + 160*s) * rig.dialSize;
+  const below = Math.max(94*c + 125*s, 48*c + 160*s) * rig.dialSize;
   const ceiling = Math.min(rig.edge / rig.scale, rig.headroom + 4) + rig.dialY;
-  const y = Math.max(above - ceiling, Math.min(pose.y, 94 * dialScale - below));
+  const y = Math.max(above - ceiling, Math.min(pose.y, 94 * rig.dialSize - below));
   return { ...pose, y, above, below };
+}
+
+// A level sign hangs beneath the moving brass plinth on two articulated
+// links. The anchor points turn and squash with the actual housing.
+export function fitMultiplierPlate(rig, pose) {
+  const {scale,plateFont:fontSize,plateHeight:height,linkGap}=rig;
+  const socketSpace=(rig.x-15)*scale;
+  const width=Math.min(fontSize*3.25,Math.max(fontSize*2.7,2*socketSpace-1.6));
+  const dialX=pose.x*scale,dialY=rig.edge+(rig.dialY+pose.y)*scale;
+  const cos=Math.cos(pose.tilt),sin=Math.sin(pose.tilt);
+  const base=94*rig.dialSize*pose.sy*scale;
+  const anchorX=dialX-base*sin;
+  const swingRoom=Math.max(0,socketSpace-width/2-.35);
+  const x=Math.max(-swingRoom,Math.min(swingRoom,anchorX));
+  const top=dialY+pose.below*scale+linkGap;
+  const linkX=Math.min(width*.24,80*rig.dialSize*pose.sx*scale);
+  const links=[-1,1].map(side=>({
+    x1:anchorX+side*linkX*cos,
+    y1:dialY+base*cos+side*linkX*sin-.8,
+    x2:x+side*width*.24,
+    y2:top+.8,
+  }));
+  return {x,y:top+height/2,width,height,fontSize,links};
+}
+
+function drawPlateLinks(c, rig, plate) {
+  c.save();
+  // Back to CSS-pixel distances without rebuilding the brass canvas.
+  c.scale(1/rig.scale,1/rig.scale);
+  c.translate(0,-rig.edge);
+  c.lineCap='round';
+  for(const link of plate.links) {
+    for(const [width,color] of [[2.9,'#592d27'],[2.05,'#c78c42'],[.82,'#fff0ae']]) {
+      c.lineWidth=width;c.strokeStyle=color;
+      c.beginPath();c.moveTo(link.x1,link.y1);c.lineTo(link.x2,link.y2);c.stroke();
+    }
+  }
+  c.restore();
 }
 
 // Each pipe flexes most at the brass collar, tapering to zero displacement
 // at its fixed rail socket. Coordinates are local to the mirrored half.
 export function pipeTransform(rig, pose, side) {
-  const dx = (side * pose.x + 34 * (pose.sx * Math.cos(pose.tilt) - 1)) / (rig.x - 34);
-  const dy = (pose.y + side * 34 * pose.sx * Math.sin(pose.tilt)) / (rig.x - 34);
+  const x=rig.collarX;
+  const dx = (side * pose.x + x * (pose.sx * Math.cos(pose.tilt) - 1)) / (rig.x - x);
+  const dy = (pose.y + side * x * pose.sx * Math.sin(pose.tilt)) / (rig.x - x);
   return [1 - dx, -dy, 0, 1, rig.x * dx, rig.x * dy];
 }
 
@@ -288,7 +333,7 @@ function flow(c, rig, line, side, state, sprites, pose) {
   const ceiling = Math.min(rig.edge / rig.scale, rig.headroom + 4);
   c.transform(...transform);
   c.beginPath();
-  c.rect(33, -55, 180, 130);
+  c.rect(rig.collarX-1, -rig.headroom-8, rig.x+38-rig.collarX, rig.headroom+rig.y+46);
   c.clip();
 
   // Smoky glass stays visible above the meniscus even at the lowest pressure.
@@ -421,36 +466,22 @@ function flow(c, rig, line, side, state, sprites, pose) {
 }
 
 function vent(c, rig, side, state, sprites, pose) {
-  const { boiling, hot, impact, recoil, glow, time, puff } = state;
-  if (!boiling && !recoil) return 0;
+  const { boiling, hot, impact, recoil, glow, time, steamPower, steamPhase } = state;
+  if (!boiling && !recoil && !steamPower) return 0;
   c.save();
   c.scale(side, 1);
   c.translate(rig.x, rig.y - rig.setback);
-  // Wisps and droplets dissipate above the outward-facing bronze valve.
-  const power = Math.min(1.38, .23 * boiling + .25 * hot + .79 * puff + .9 * impact + recoil);
-  for (let j = 0; j < 5; j++) {
-    const age = (time * 1.15 + .18 * side + j * .2 + 1) % 1;
-    const r = (2.5 + 8.5 * age) * power;
-    const x = 9 + age * (6 + power * 5), y = -8 - age * (5 + 13 * power);
-    c.globalAlpha = unit(power * (1 - age * age));
-    c.drawImage(sprites.steam, x - r, y - r, 2*r, 2*r);
-  }
-  // A single billowing cap on the entry puff. Its furthest edge stays inside
-  // the 38-unit side allowance even on the short elbows and small screens.
-  if (impact) {
-    const r = 6 + 8 * impact, x = 15 + 7 * impact, y = -17 - 9 * impact;
-    c.globalAlpha = impact * .95;
-    c.drawImage(sprites.steam, x - r, y - r, 2*r, 2*r);
-  }
-  const jet = (time * (.84 + .29 * hot) + side * .11 + 1) % 1;
-  let jetAlpha = 0;
-  if (jet < .78 && boiling) {
-    const phase = jet / .78;
-    const r = (5 + 6 * phase) * (1 + .2 * hot);
-    const x = 10 + 13 * phase, y = -10 - 16 * phase;
-    jetAlpha = boiling * Math.sin(Math.PI * phase) * (.68 + .26 * hot);
-    c.globalAlpha = jetAlpha;
-    c.drawImage(sprites.steam, x - r, y - r, 2*r, 2*r);
+  // One short cloud blooms outward from each socket. All lobes share the
+  // same envelope, so when a visible puff is absent its hiss is silent.
+  if(steamPower>0) {
+    for(let j=0;j<4;j++) {
+      const age=unit(steamPhase*(1+ j*.11)-j*.035);
+      const spread=4+steamPower*4;
+      const r=(3.8+6.6*age)*Math.sqrt(steamPower)*(.86+j*.07);
+      const x=Math.min(38-r,8+age*(9+spread)+j*1.6), y=-8-age*(11+spread)-j*1.2;
+      c.globalAlpha=unit(steamPower*(.92-j*.13)*(1-age*.48));
+      c.drawImage(sprites.steam,x-r,y-r,2*r,2*r);
+    }
   }
   if (hot || recoil) {
     for (let j = 0; j < 4; j++) {
@@ -468,7 +499,7 @@ function vent(c, rig, side, state, sprites, pose) {
   c.scale(side, 1);
   c.translate(side * pose.x, rig.dialY + pose.y);
   c.rotate(side * pose.tilt);
-  c.scale(pose.sx, pose.sy);
+  c.scale(pose.sx*rig.dialSize/dialScale,pose.sy*rig.dialSize/dialScale);
   c.translate(0, 6 * unit(-side * pose.tilt / .15));
   c.globalAlpha = boiling * (.64 + .3 * Math.sin(time * 21));
   c.strokeStyle = glow ? '#ffeb77' : '#dfb8ff';
@@ -480,7 +511,7 @@ function vent(c, rig, side, state, sprites, pose) {
     c.stroke();
   }
   c.restore();
-  return .72 * power + .28 * jetAlpha;
+  return steamPower;
 }
 
 function socketLight(c, rig, side, state, sprite) {
@@ -530,10 +561,11 @@ function impactLines(c, amount, tilt) {
   c.restore();
 }
 
-export function createTwinElbows(gauge) {
+export function createTwinElbows(gauge, meter) {
   function layer(className) {
     const canvas = document.createElement('canvas');
     canvas.className = className;
+    canvas.setAttribute('aria-hidden', 'true');
     gauge.append(canvas);
     return canvas.getContext('2d');
   }
@@ -541,9 +573,21 @@ export function createTwinElbows(gauge) {
   const live = layer('gauge-flow');
   const brass = layer('gauge-glass');
   const joints = layer('gauge-joints');
+  const plateLayer = document.createElement('div');
+  plateLayer.className = 'gauge-multiplier-layer';
+  plateLayer.append(meter);
+  gauge.append(plateLayer);
   const fittings = document.createElement('canvas').getContext('2d');
   const sprites = makeSprites();
-  let rig, line, socketsLit = false;
+  let rig, line, plateTop = 0, socketsLit = false;
+  function placeMultiplier(plate, resize = false) {
+    if (resize) {
+      meter.style.width = `${plate.width}px`;
+      meter.style.height = `${plate.height}px`;
+      meter.style.fontSize = `${plate.fontSize}px`;
+    }
+    meter.style.transform = `translate(${plate.x}px, ${plate.y - plateTop}px) translate(-50%, -50%)`;
+  }
   // Bake just the brass crop and its shadow once. The entire housing and
   // the needle share one moving transform, with no static plate underneath.
   const housing = document.createElement('canvas');
@@ -567,6 +611,7 @@ export function createTwinElbows(gauge) {
     // Reserve room for the gain accents in the 2px playfield gap. The
     // origin below still tracks the projected rail, so the pose is unchanged.
     const top = Math.max(0, edge - (headroom + 4) * scale) - 1.25;
+    plateTop = top;
     const width = 2 * (x + 38) * scale;
     const height = edge - top + (y + 18) * scale;
     const ratio = Math.min(2, window.devicePixelRatio || 1);
@@ -589,6 +634,7 @@ export function createTwinElbows(gauge) {
     }
     clear(joints, fittings.canvas);
     socketsLit = false;
+    placeMultiplier(fitMultiplierPlate(rig,fitMeterPose(rig,{x:0,y:0,sx:1,sy:1,tilt:0})),true);
     return line.samples;
   }
 
@@ -611,12 +657,18 @@ export function createTwinElbows(gauge) {
     brass.translate(pose.x, rig.dialY + pose.y);
     brass.rotate(pose.tilt);
     brass.scale(pose.sx, pose.sy);
+    brass.save();
+    brass.scale(rig.dialSize/dialScale,rig.dialSize/dialScale);
     impactLines(brass, pose.lines, pose.tilt);
-    brass.scale(dialScale, dialScale);
+    brass.restore();
+    brass.scale(rig.dialSize,rig.dialSize);
     brass.drawImage(housing, -176, -130);
     brass.translate(-535, -114);
     drawDial(brass, state);
     brass.restore();
+    const plate=fitMultiplierPlate(rig,pose);
+    drawPlateLinks(brass,rig,plate);
+    placeMultiplier(plate);
     return steam;
   }
   return { resize, animate };

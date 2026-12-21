@@ -126,16 +126,18 @@ test('pitched gauge layers stay attached to the symmetric projected rail sockets
   const x=layout.x*layout.scale,y=layout.edge+layout.y*layout.scale,ray=new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2(x*2/width,1-y*2/height),camera);
   const socket=ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.30),new THREE.Vector3());
-  const layer={style:{}},properties={};
+  const layer={style:{}},plateLayer={style:{}},properties={};
   const view={camera,arena,arenaRoot:new THREE.Group(),viewWidth:width,viewHeight:height,tablePitch:0,arenaClip:[],levelArenaClip:[],
-    gaugeSocket:{point:socket,x,y,origin:30,railTop:layout.edge,dialBottom:layout.dialBottom},gaugeNode:{querySelectorAll:()=>[layer]},host:{style:{setProperty:(name,value)=>properties[name]=value}}};
+    gaugeSocket:{point:socket,x,y,origin:30,railTop:layout.edge,dialBottom:layout.dialBottom},gaugeNode:{querySelectorAll:selector=>selector.includes('.gauge-multiplier-layer')?[layer,plateLayer]:[layer]},host:{style:{setProperty:(name,value)=>properties[name]=value}}};
   PoolView.prototype.setTablePitch.call(view,config.ultimateTipMaxAngle);
   const [dy,scale]=layer.style.transform.match(/-?\d+(?:\.\d+)?/g).map(Number);
   const p=socket.clone().applyMatrix4(view.arenaRoot.matrixWorld).project(camera);
   assert.ok(Math.abs(x*scale-p.x*width/2)<1e-7);
   assert.ok(Math.abs(y+dy-(1-p.y)*height/2)<1e-7);
+  assert.equal(plateLayer.style.transform,layer.style.transform);
   PoolView.prototype.setTablePitch.call(view,0);
   assert.equal(layer.style.transform,'');
+  assert.equal(plateLayer.style.transform,'');
   assert.equal(properties['--rail-top'],`${layout.edge}px`);
 });
 
@@ -402,7 +404,7 @@ test('approved roster maps every evolution to its assigned pigment, personality 
 
 test('body emission and soft floor light grow monotonically with rendered radius, including intermediate merge growth',()=>{
   const radii=roster.map(entry=>radiusFor(entry.value));
-  const lights=radii.map(blobLighting);
+  const lights=radii.map(radius=>blobLighting(radius));
   for(let i=1;i<lights.length;i++) {
     for(const key of ['bodyEmission','gelGlow','floorOpacity','floorDiameter']) {
       assert.ok(lights[i][key]>lights[i-1][key],`${key} at tier ${i}`);

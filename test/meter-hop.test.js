@@ -87,10 +87,10 @@ test('meter clears the strip and rail while both flexible tubes stay attached on
           const [a,b,,,tx,ty] = pipeTransform(layout, pose, side);
           assert.ok(Math.abs(a * layout.x + tx - layout.x) < 1e-6);
           assert.ok(Math.abs(b * layout.x + ty) < 1e-6);
-          const cx = side * pose.x + 34 * pose.sx * Math.cos(pose.tilt);
-          const cy = pose.y + side * 34 * pose.sx * Math.sin(pose.tilt);
-          assert.ok(Math.abs(a * 34 + tx - cx) < 1e-6);
-          assert.ok(Math.abs(b * 34 + ty - cy) < 1e-6);
+          const cx = side * pose.x + layout.collarX * pose.sx * Math.cos(pose.tilt);
+          const cy = pose.y + side * layout.collarX * pose.sx * Math.sin(pose.tilt);
+          assert.ok(Math.abs(a * layout.collarX + tx - cx) < 1e-6);
+          assert.ok(Math.abs(b * layout.collarX + ty - cy) < 1e-6);
         }
       }
     }

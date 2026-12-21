@@ -68,9 +68,13 @@ export function createPressureMotion() {
   const hop = createMeterHop();
   let target = 0, start = 0, level = 0, startNeedle = 0, needle = 0;
   let changed = -10, previous = 0, distance = 0, boost = 1, discharge = false, gained = false;
-  return (charge, time) => {
+  let ventCycle=0,ventAge=Infinity;
+  return (charge, time, allowSteam=true) => {
+    const dt=Math.max(0,time-previous);
+    const changedCharge=charge!==target;
     const pose = hop(charge, charge - target, time);
-    if (charge !== target) {
+    if (changedCharge) {
+      if(charge===fullCharge||charge<4||target<4)ventCycle=0;
       gained = charge > target;
       discharge = target === fullCharge && charge === 2;
       start = level;
@@ -96,6 +100,22 @@ export function createPressureMotion() {
     const recoil = discharge ? pulse(age / .55) ** 2 : 0;
     const hot = clamp(level - 4);
     const boiling = clamp(level - 3);
+    // Sparse independent visual vent phase. Pressure's liquid/breath animation
+    // remains continuous; the first idle puff waits a full quiet interval.
+    if(!allowSteam) {ventCycle=0;ventAge=Infinity;}
+    else {
+      ventAge+=dt;
+      if(charge>=4&&!changedCharge&&(charge!==fullCharge||age>.76)) {
+        ventCycle+=dt/(charge===fullCharge?4:5.5);
+        if(ventCycle>=1){ventCycle%=1;ventAge=0;}
+      }
+    }
+    const idlePhase=ventAge/.74;
+    const idleSteam=(.94+.24*hot)*boiling*pulse(idlePhase)**2;
+    const entrySteam=1.30*impact,releaseSteam=1.05*recoil;
+    const steamPower=allowSteam?Math.max(idleSteam,entrySteam,releaseSteam):0;
+    const steamPhase=entrySteam>=idleSteam&&entrySteam>=releaseSteam?(age-.2)/.56:
+      releaseSteam>=idleSteam?age/.55:idlePhase;
     const breath = .5 + .5 * Math.sin(time * 5.2);
     const puff = boiling * Math.sin(time * (2.65 + .9 * hot)) ** 6;
     const shake = boiling * (.65 - .36 * hot) + puff * (1 - hot)
@@ -105,7 +125,7 @@ export function createPressureMotion() {
     needle = startNeedle + (target - startNeedle) * spring;
     if (gained) needle += .16 * pulse((age - .2) / .36) - .3 * pulse(age / .16);
     return {
-      time, level, fill, distance, hot, boiling, breath, shake, impact, recoil, puff, pose,
+      time, level, fill, distance, hot, boiling, breath, shake, impact, recoil, puff, pose, steamPower, steamPhase,
       needle: Math.max(-.22, Math.min(fullCharge + .28, needle + pose.flick + Math.min(shake, .84) * .07 * Math.sin(time * 51))),
       surge: rising ? 1 - boost : boost,
       gulp: rising ? pulse(boost) : 0,
@@ -118,11 +138,11 @@ export function createPressureMotion() {
 
 export function createStyleGauge(host) {
   const meter = document.querySelector('#style-multiplier');
+  meter.dataset.charge='0';
   const gauge = document.createElement('div');
   gauge.className = 'style-gauge';
-  gauge.setAttribute('aria-hidden', 'true');
   host.append(gauge);
-  const elbows = createTwinElbows(gauge);
+  const elbows = createTwinElbows(gauge, meter);
   const needle = new Path2D('M -4 -10 L 63 -2 Q 68 0 63 2 L -4 10 Z');
   const tick = new Path2D('M 52 0 H 67');
 
@@ -186,16 +206,17 @@ export function createStyleGauge(host) {
 
   const motion = createPressureMotion();
   let target = 0, actual = 0, last = -1;
-  function draw(charge, time, actualCharge = charge) {
+  function draw(charge, time, actualCharge = charge, allowSteam=true) {
     if (actualCharge !== actual) {
       actual = actualCharge;
+      meter.dataset.charge=String(actualCharge);
       meter.value = '\u00d7' + styleMultiplier(actualCharge).toFixed(1);
       meter.classList.toggle('full', actualCharge === fullCharge);
     }
     if (charge === target && time - last < .032) return;
     target = charge;
     last = time;
-    const state = motion(charge, time);
+    const state = motion(charge, time, allowSteam);
     state.steam = elbows.animate(state, dial);
     return state;
   }

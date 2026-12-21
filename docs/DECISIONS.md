@@ -67,7 +67,7 @@ Authority for MP3D-015–017 is the owner's direct confirmation of the three lin
 | --- | --- | --- |
 | MP3D-015 | Confirmed decision | When two creatures of internal value 2048 merge, trigger the ultimate Blobquake with a massive physical shockwave, award 4096 base points and remove both creatures. This is the exception to the standard doubling rule in MP3D-002. Style Pressure (MP3D-036) can modify the actual score award. There is no resulting 4096 creature. The endless run continues after Ultimate settlement and the finishing tilt (MP3D-049), with flow launches deferred during the protected Ultimate window (MP3D-051). |
 | MP3D-016 | Confirmed decision | Show a compact evolution tracker displaying creatures discovered so far and silhouettes for undiscovered evolutions. |
-| MP3D-017 | Confirmed decision | Discovered creatures stay permanently revealed in the evolution tracker across runs. Gameplay progression resets with each new run under MP3D-003. |
+| MP3D-017 | Confirmed decision | Discovered creatures stay permanently revealed in the evolution tracker across runs. Gameplay progression resets with each new run under MP3D-003. MP3D-063 adds persistent exact Ultimate-stage discoveries and their short reveal. |
 
 ## Prototype V2 development — 19 December 2026
 
@@ -105,7 +105,7 @@ Authority for MP3D-021 is the owner's direct playtest feedback in PM chat `01a28
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-021 | Confirmed decision | Refine MP3D-020 with hairless round gel creatures and faces that appear organically part of the gel surface. Retain the fixed face, actual final roll pose, personalities and reactions. The aiming dots show how the shot changes direction at cushions and other creatures, and visually communicate power through stronger, more colorful dots. |
+| MP3D-021 | Confirmed decision | Refine MP3D-020 with hairless round gel creatures and faces that appear organically part of the gel surface. Retain the fixed face, actual final roll pose, personalities and reactions. The aiming dots show how the shot changes direction at cushions and other creatures, and visually communicate power through stronger, more colorful dots, with continuous styling across the turn per MP3D-059 refinement. |
 
 The PM accepted the gel-face and bank-aim V2, followed by MP3D-022. Exact material, color ramp, arrows, shooter-only preview and caps are prototype choices. Physics and input rules are preserved. [Gel-face and bank-aim handoff](../../docs/handoffs/2026-12-19-blobquake-gel-face-bank-aim.md).
 
@@ -165,7 +165,7 @@ Authority for MP3D-027 is the owner's direct confirmation in PM chat `01a28e41-4
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-027 | Confirmed decision | Larger eligible NEXT creature tiers have progressively lower odds. Levels 9–11 (internal values 512, 1024 and 2048) can only be formed through merging. Retain the startup value 2, exclusion of the highest unlocked tier, preview timing, discovery/reset, legal placement and Ultimate rules. |
+| MP3D-027 | Confirmed decision | Larger eligible NEXT creature tiers have progressively lower base odds, gently flattened by each Ultimate under MP3D-061. Levels 9–11 (internal values 512, 1024 and 2048) can only be formed through merging. Retain the startup value 2, exclusion of the highest unlocked tier, preview timing, discovery/reset, legal placement and Ultimate rules. |
 
 The accepted local implementation uses relative weights `[24, 20, 16, 13, 10, 8, 6, 3]` for eligible levels 1–8, renormalized over the unlocked lower-tier subset. These exact weights are PM prototype tuning awaiting owner assessment. [Game source](../src/game.js), [test source](../test/game.test.js).
 
@@ -400,13 +400,13 @@ The original [dial bounce implementation](../../docs/handoffs/2026-12-20-blobqua
 
 Authority for MP3D-049 is the owner's direct PM chat request “ultimate blast should end with the table flipping forward a bit, to send the blobs towards the end of the table (opposite of circle)”, recorded in PM assignment `cac58075-ed34-4842-9e9b-5fbe79479fbc`.
 
-Later the same day the owner clarified “tilt too early. do it after the schoickwave moves are done”, recorded in PM assignment `1f82b306-2cca-4e1e-8497-4f1662beeaca`.
+Later the same day the owner clarified “tilt too early. do it after the schoickwave moves are done”, recorded in PM assignment `1f82b306-2cca-4e1e-8497-4f1662beeaca`. On 21 December the owner requested “on ultimate merge, make the table tilt a bit stronger” in the PM chat.
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-049 | Confirmed decision, refined 20 December | Finish an Ultimate blast with a slight forward tilt of the table only after all shockwave-driven motion and follow-on waves/chains have settled. Surviving blobs roll physically downhill toward the far end, away from the shooting circle. The table returns level and settles again before spawning. Retain the Ultimate award, natural contacts/chains, Wild eligibility and subtle circle protection (MP3D-015/025/043/045). |
+| MP3D-049 | Confirmed decision, refined 20–21 December | Finish an Ultimate blast with a forward tilt of the table, strengthened on 21 December, only after all shockwave-driven motion and follow-on waves/chains have settled. Surviving blobs roll physically downhill toward the far end, away from the shooting circle. The table returns level and settles again before spawning. Retain the Ultimate award, natural contacts/chains, Wild eligibility and subtle circle protection (MP3D-015/025/043/045). |
 
-The accepted timing correction waits for the ordinary physical settlement gate, including 27 uninterrupted quiet simulation steps after all motion and waves, then starts the pending tilt. A second settlement gate follows the return to level. Peak pitch 6.923°, duration 1.05 s, force, speed cap, overlapping-wave handling and pitch-only zoom remain provisional. The original upright 30°/27° viewpoint is restored exactly at level. The earlier immediate post-wave timing remains historical in the [same handoff, dated correction](../../docs/handoffs/2026-12-20-blobquake-ultimate-table-tip.md#timing-correction--2026-12-20-wait-for-complete-physical-settlement).
+The accepted timing correction waits for the ordinary physical settlement gate, including 27 uninterrupted quiet simulation steps after all motion and waves, then starts the pending tilt. A second settlement gate follows the return to level. Current peak pitch is 8.182° (formerly 6.923°), with normalized downhill acceleration 8.35 (formerly 7.8), unchanged 1.05 s duration and 3.8 speed cap. Exact tuning, overlapping-wave handling and pitch-only zoom remain provisional. See the [21 December addendum](../../docs/handoffs/2026-12-20-blobquake-ultimate-table-tip.md#2026-12-21--stronger-ultimate-table-tilt-mp3d-049). The original upright 30°/27° viewpoint is restored exactly at level. The earlier immediate post-wave timing remains historical in the [same handoff, dated correction](../../docs/handoffs/2026-12-20-blobquake-ultimate-table-tip.md#timing-correction--2026-12-20-wait-for-complete-physical-settlement).
 
 ## Presentation-only spectacle — 20 December 2026
 
@@ -426,7 +426,7 @@ Authority for MP3D-051/052 is the owner's PM chat direction “i want to be able
 | --- | --- | --- |
 | MP3D-051 | Confirmed decision | Permit a player to aim the translucent pulsing nonphysical next shooter during ordinary motion, then release immediately as a physical blob that can hit moving blobs. Refines MP3D-003/023 settled-only launch timing. Retain the protected launch circle, actual legal placement, locked NEXT, normal settled loss and special Wild/Ultimate protection. |
 | MP3D-052 | Confirmed decision, ordinary spray superseded by MP3D-054 | Originally requested larger ordinary and especially merge splashes, chunky blobby score/style typography and visible style feats melting into the pressure meter. MP3D-054 now quiets both travel and ordinary non-merge impact droplets in proportion to source radius. Merge/wave emphasis, typography, feats and actual scoring rules remain. Further unapproved eye-candy suggestions remain proposals. |
-| MP3D-053 | Confirmed direction, refined 21 December | Make gameplay audio wetter and more satisfying. The owner preferred recorded 1/4/5/7 for trial. Quieten rolling, scale merge splashes, raise chain pitch, give Ultimate a deep liquid explosion and use real liquid cues for pressure/Wild, shooter appearance, ghost availability, waves and near misses. Use one recorded meter glug varied in pitch/volume for gains and lower misses, with softer high-pressure steam/rumble. Wild spending has its own sound. Pull and scared shivers remain silent; the visual shiver remains under MP3D-056. Final sound acceptance remains open. |
+| MP3D-053 | Confirmed direction, refined 21 December | Make gameplay audio wetter and more satisfying. The owner preferred recorded 1/4/5/7 for trial. Quieten rolling, scale merge splashes, raise chain pitch, give Ultimate a deep liquid explosion and use real liquid cues for pressure/Wild, shooter/ghost appearance, waves, near misses, loss warning/rescue, black-hole finale and restart. Use the recorded meter glug varied by pitch/volume, quieter hiss with visible steam, and a rising anticipation cue when full. Wild travel/reveal and spending have distinct cues. Pull and scared shivers remain silent; visual shiver continues under MP3D-056. Reward and detail liquid cues include discovery, XP progression, style banners, finishing tilt, score reels, menus, boards, wave contacts and Ultimate growth (see 21 December refinement below). Final sound acceptance remains open. |
 
 **Observed flow implementation:** a single ghost is offered after the first actual physics tick when legal space exists, pulses at .35–.51 alpha and has no physical body and consumes no random draw before release. It can relocate to the current legal position as blockers move; release revalidates the footprint, with same-tick duplicate rejection and no queue. The private guide predicts moving blobs and ordinary waves. Transient blockage waits for settlement, a valid held drag can carry through settlement, and an unresolved Wild shot or Ultimate wave/guard/tilt defers flow. New accepted release closes the preceding score/achievement window, applies a previous miss debit if due, locks the new multiplier and attributes subsequent real merges/XP/chain credit to the newest shot; an earlier wave can continue without restoring its expired window. This attribution, alpha, refresh timing and exact safety handling are provisional playtest interpretations. [Flow shots and style handoff](../../docs/handoffs/2026-12-21-blobquake-flow-shots-and-style.md).
 
@@ -489,7 +489,7 @@ The earlier implementation used warm inward warning spirals that ease on rescue,
 
 Later the owner said “also, the game over animation is ugly. do it again, with more attention to detail”, via Art Director chat `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, completion `8cc7531e-37ae-42eb-8a0e-0ae5906d33d2`. The AD accepted a new local confirmed-loss 3D liquid suction: startled bodies bow, stretch and dissolve their faces into gel, with rounded shaded tapered necks flowing from two rim approaches, wet highlights/beads, a deep luminous well and a closing ripple. The existing overlay waits for completion. Model coordinates, final score, warning and menu rules persist. Current 2.86 s duration and ~.82 s reduced motion, route/art/timing and asynchronous expression handling remain provisional. [Liquid finale rework handoff](../../docs/handoffs/2026-12-21-blobquake-liquid-finale-rework.md).
 
-The owner also requested three player-motivation end-screen mockups. [Endings study](../../tmp/echo-boards/Endings-2x.png) and [Last Shot exploration](../../tmp/echo-boards/Last-Shot.html) show A memorable shot (Art Director preference), B chase personal best, and C next unlock. Each remains a proposal awaiting owner selection; the current end overlay and MP3D-047 experience goal remain in effect.
+The owner also requested three player-motivation end-screen mockups. [Endings study](../../tmp/echo-boards/Endings-2x.png) and [Last Shot exploration](../../tmp/echo-boards/Last-Shot.html) show A memorable shot (Art Director preference), B chase personal best, and C next unlock. These were unselected proposals later superseded by MP3D-062 style-led run grades; the MP3D-047 experience goal remains in effect.
 
 **Earlier MP3D-053 cue refinement:** the owner via Sound Manager decision `97522d74-7d6d-438a-94a0-6c4318e78df0` approved seven real liquid cues including outward aim stretch. The six remaining cues are BANK SHOT/CHAIN MERGE flight suction, gain gulp, full-pressure bubbles, Wild travel, Wild materialization and real Wild contact. [Wild pressure audio handoff](../../docs/handoffs/2026-12-21-blobquake-wild-pressure-audio.md).
 
@@ -501,12 +501,66 @@ The owner also requested three player-motivation end-screen mockups. [Endings st
 
 **Latest recorded meter refinement:** owner via the same Sound Manager, completion `bb1e0fa8-71b2-42b3-997b-eeb3b19c3ed5`, requested one free recorded effect varied by pitch and volume. Local trial uses a 419 ms CC0 double glug from noisymichael's field recording for all five gains and lower misses. No additional full-charge splash; pipe rumble/hiss is 5 dB softer, still follows visible vent strength and Wild spend gives no drain. Exact pitches, gains, timing and balance await owner listening. [Recorded meter handoff](../../docs/handoffs/2026-12-21-blobquake-recorded-meter.md).
 
+**Vent-hiss refinement:** the owner liked the recorded meter glug and asked for an audible hiss when steam shows, via Sound Manager `01a29946-b0b9-7580-83b6-126535c61ad8`, completion `a9497fba-118d-430d-a38a-5818531196bc`. The local mix raises hiss on prominent visible puffs, keeps faint wisps soft and fades as the vents cool. Glugs, pipe rumble, visual steam and other behavior remain. Current 20 ms smoothing and .21 soft gain ceiling are provisional listening choices. [Steam hiss handoff](../../docs/handoffs/2026-12-21-blobquake-steam-hiss.md).
+
+**Full-meter lift refinement:** owner via the same Sound Manager, completion `ca0ed293-a791-46fc-a0e7-b20efa0c2d83`, requested quieter hiss and positive anticipation at full pressure. Current local mix lowers hiss by 4.5 dB and adds one ascending three-note phrase using the existing CC0 bottle recording after the fifth glug and before Wild reveal. Pending notes cancel on launch, pressure cancellation, Joker contact or loss. Current offsets +240/+350/+460 ms after fifth glug onset, pitches and mix remain provisional. Meter gain/drain cues, rumble, Wild and gameplay remain. [Full-meter lift handoff](../../docs/handoffs/2026-12-21-blobquake-full-meter-lift.md).
+
 ## Visible pull joystick — 21 December 2026
 
 Authority for MP3D-059 is the owner's PM chat direction “once you pull its hard to control both direction and adjust strength. lets use something like a visible transparent joystick circle when pulling?”
 
 | ID | Status | Decision and consequence |
 | --- | --- | --- |
-| MP3D-059 | Confirmed trial direction | Use a transparent visible pull joystick to make adjusting shot direction and strength easier, preserving the drag/release control, ordinary/ghost/Wild candidate rules and legal launch geometry (MP3D-001/023/051). |
+| MP3D-059 | Confirmed trial direction, refined 21 December | Use a transparent pull joystick to make aiming and power adjustment easier. Start the joystick transparent and increase alpha over the duration of the hold up to the normal translucent appearance. Preserve immediate drag/release, ordinary/ghost/Wild candidate rules and legal launch geometry (MP3D-001/023/051). |
 
 The accepted local trial anchors a translucent ring to actual pointer-down, measures power by radial screen distance and projects the opposite screen direction from the actual shooting candidate through the existing perspective. Beyond the rim power stays full while steering continues. Returning to the center dead zone cancels; release revalidates the candidate, including displaced/flow candidates. Exact 44–94 CSS px radius, dead zone, perspective mapping and style remain provisional. Edge-start rings may crop at the screen boundary. [Pull joystick handoff](../../docs/handoffs/2026-12-21-blobquake-pull-joystick.md).
+
+Later the owner said “make joystick transparent at first, the longer the player keeps it pressed, you increase alpha.” Local correction fades the whole SVG from 0 to its normal translucent appearance using one provisional 650 ms linear timeline per press, independent of movement or power. Controls and dots respond immediately; cancel/release/hide reset the timeline and a fresh press starts at zero. [Dated hold-fade addendum](../../docs/handoffs/2026-12-21-blobquake-pull-joystick.md#2026-12-21--joystick-hold-fade-mp3d-059).
+
+**Power-guide refinement to MP3D-021/024/059:** owner later said in PM chat “the direction dot arrow needs to show more feedback regarding the strength. also, for some reason when you point it at a wall for example, the dots color change for the section that shows the change of angle after hitting the wall. dont do that”. Make shot strength more expressive through guide size/brightness, with a travelling size pulse and steady reduced-motion presentation. Ordinary dots use the same power hue/opacity/size profile through the first trajectory change; arrows remain removed under MP3D-024, match endpoint distinct. Current scale, opacity and pulse speed are provisional. No change to solver, sampled path/limits, guide projection, target selection or rules. [Continuous power-guide handoff](../../docs/handoffs/2026-12-21-blobquake-power-guide-dots.md).
+
+**MP3D-053 black-hole and Joker audio refinement:** owner via Sound Manager `01a29946-b0b9-7580-83b6-126535c61ad8`, completion `9787c3d0-73df-4f92-b98e-343e20d1de79`, selected remaining sounds 1–7 and stock liquid audio for Joker transformation. Recordings now follow warning/danger, relief on rescue, vortex suction, size-sensitive body slurps, final plop, falling score-panel phrase and restart splash. Joker transfer uses new rising bubble rush and bright liquid reveal. Existing Wild contact, silent aim, meter glugs and steam remain. Exact timing, cue limit, processing and gains are provisional; loss/restart, score and Wild rules remain. [Black-hole/Joker audio handoff](../../docs/handoffs/2026-12-21-blobquake-black-hole-joker-audio.md).
+
+## Pressure multiplier placement and level badge study — 21 December 2026
+
+Authority for MP3D-060 is the owner's PM chat request “l,ets move the score multiplier label to the meter. ask art director to show me some mockups of the level bar into a badge, with less text and smaller, on the left of the screen”. The multiplier placement was authorized for implementation; badge selection remains open.
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-060 | Confirmed decision | Move the score multiplier readout onto the pressure meter. Preserve actual charge timing/value, full-pressure highlight, score, Wild and existing pressure behavior (MP3D-036/042–048). |
+
+The earlier local plate beside the dial was superseded after owner direction via Art Director `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, completion `599c17cd-d2e0-4542-907c-039f5b8b1897`: “also, move the multiplier under the actual meter, like its hanging on it. increased levels should be more colorful”. The current centered plate hangs beneath the dial via two brass links and uses six actual charge colors from plum to luminous lime/gold. Actual charge timing/value, one accessible output, rail sockets, upright camera and Wild are preserved. Exact sizing, colors and compact headroom tuning are provisional. [Earlier handoff](../../docs/handoffs/2026-12-21-blobquake-multiplier-on-meter.md), [hanging multiplier and colors](../../docs/handoffs/2026-12-21-blobquake-hanging-multiplier-colors.md).
+
+**Level badge study (proposal):** Art Director `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, completion `311805e9-3562-4c14-bb10-1db4a4e6c764`, supplied three smaller left-side badge concepts at matching Classic level 12 / 65% progress, with separate Boards entry. A Orbit (AD recommendation), B Jelly shield and C Trophy tab. [Comparison](../../tmp/echo-boards/Badge-Comparison.png), [badge check](../../tmp/echo-boards/Badge-Check.png), [adjustable study](../../tmp/echo-boards/Badge-Study.html). No badge selected or implemented; existing progression and Stack/Achievements UI remain in force.
+
+## Ultimate evolution rewards — 21 December 2026
+
+Authority for MP3D-061 is the owner's PM chat confirmation “no, keep wild blobs. ... after each Ultimate lets make the blobs a bit larger, but also lets add visual richness to them ... also alter 4 for each ultimate done, so its flatter. but be very fine with this, only small amounts” (option 4 was NEXT odds).
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-061 | Confirmed decision | Each real Ultimate gently increases run-local blob size, visual richness and the relative odds of larger eligible NEXT creatures. Keep Wild/meter, real collision/merge rules, locked preview and existing tier eligibility, including merge-only 512–2048. Restart or board change clears this run-local reward progression; persistent discovery and player XP remain. |
+
+Observed implementation uses p = 1 − .875^count; actual radius factor 1 + .12p and .16p blend of eligible NEXT odds toward uniform (first Ultimate +1.5% radius and 2% blend), over .56 s growth. Each ordinary or Wild Ultimate counts, including simultaneous real pairs. Larger bodies may create additional physical contacts and chains. Lighting increases with gentle own-pigment body currents; Wild retains rainbow. Exact growth, odds, emission and shader contrast are provisional. [Implementation and final visual addendum](../../docs/handoffs/2026-12-21-blobquake-ultimate-evolution-pressure.md).
+
+**MP3D-053 reward and detail audio refinements:** owner via Sound Manager `01a29946-b0b9-7580-83b6-126535c61ad8`, completions `286e9fb1-ff79-4913-ae2a-ed468c21b3e8` and `69fead66-0a06-4d3f-97e8-3da0047c84b5`, selected items 9–12, 14, 17, then 13, 21, 20, 16, 22. Real liquid cues cover discovery, achievements, level/board unlocks, escalating style banners, finishing tilt, quiet score reels, menus, board preview/switch, shockwave contacts and a shared Ultimate growth swell. Timing, grouping and gains remain provisional, silent aim/shiver and existing meter/Wild rules retained. [Reward audio](../../docs/handoffs/2026-12-21-blobquake-liquid-rewards.md), [detail audio](../../docs/handoffs/2026-12-21-blobquake-liquid-details.md).
+
+## Style-led run grades — 21 December 2026
+
+Authority for MP3D-062 is the owner's PM chat direction “end popup - lets rework this, where you get graded from D to S tier, we split this by style, score, blobs unlocked etc. style is the most important.”
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-062 | Confirmed decision | Replace the plain post-finale popup with overall D/C/B/A/S grade and individual style, score and base evolutions reached in the run. Style has the greatest weight. Play Again remains immediately available after the existing liquid finale. |
+
+Observed implementation, provisional rubric: one feat per successful shooter-bank merge plus one per extra merge in the actual shot; C/B/A/S style thresholds .05/.15/.30/.50 feats per max(10, accepted shots), score 500/2500/10000/50000, base evolutions 3/5/8/11 (current run highest, including starter). Grade indices D–S are 0–4; round((2 × Style + Score + Evolutions)/4), capped at A unless Style is S. Lifetime and stage discoveries do not increase the base evolution grade. Real shot attribution, score, XP and save rules are preserved; grades are run-only and the rubric/UI await owner feel. The previous A/B/C end-screen study is superseded; MP3D-047 and proposed P0–P4 retain their approval status. [Handoff](../../docs/handoffs/2026-12-21-blobquake-style-run-grades.md).
+
+## Tier discovery reveal — 21 December 2026
+
+Authority for MP3D-063 is the owner via Art Director `01a2934e-9bc0-73b2-b8ad-fce517b6c63f`, completion `8ab945ce-69c9-4930-bad6-ec3efa1e9ca5`: “lets show a nice short animation, every time you unlock a blob. careful, as we introduce a progression where blobs get "tiers" after ultimate match. we count those as new blobs too.”
+
+| ID | Status | Decision and consequence |
+| --- | --- | --- |
+| MP3D-063 | Confirmed decision | Give a short discovery reveal for each new blob, including a species at a previously undiscovered Ultimate tier. Persistent discoveries count species × exact stage across runs and boards. Retain the eleven-species tracker and base-species achievements/grade, MP3D-016/017/053/061/062. |
+
+Observed implementation records actual merges/spawns and each distinct surviving species at each real Ultimate's new exact stage; consumed pair stays on its prior stage. Base starter is silently known, legacy base discoveries migrate, and a higher-stage species alone does not imply earlier unseen stages. Variant ledger `blobquake-tier-discoveries-v1` is separate from the existing eleven-slot species tracker, scores and XP. Portrait pop with NEW or temporary gold tier stamp, staged queue, discovery audio and reduced-motion behavior are provisional; effects clear on reset/board change while discoveries persist. Ghosts, NEXT preview and predictions confer no credit. [Handoff](../../docs/handoffs/2026-12-21-blobquake-tier-discovery-reveal.md).

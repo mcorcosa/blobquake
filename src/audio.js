@@ -6,8 +6,14 @@ const maxVoices = 28;
 const chainSemitones = [0, 2, 4, 7, 9, 11, 12];
 const rollGain = 10 ** (-3 / 20);
 const ventGain = 10 ** (-5 / 20);
+const hissGain = 10 ** (-4.5 / 20);
+const liftNotes = [0, 4, 9];
+const liftSlots = liftNotes.map((_, i) => 'lift' + i);
 const meterRates = [.87, .976, 1.095, 1.23, 1.38];
 const meterVolumes = [.21, .24, .27, .30, .335];
+const rewardSounds = ['achievement', 'level', 'board'];
+const bannerSounds = ['double', 'triple', 'havoc'];
+const menuVolumes = { open: .19, close: .165, tap: .15, preview: .155, switch: .245 };
 
 export class MergeAudio {
   constructor() {
@@ -17,9 +23,13 @@ export class MergeAudio {
     this.random = soundRandom(84711);
     this.rollVariant = -1;
     this.generation = 0;
+    this.nextScore = this.nextWaveHit = 0;
+    this.lossAge = null;
+    this.warningAge = this.clearAge = this.dangerPeak = this.nextDanger = 0;
     this.liquid = new Map();
     this.pipes = new Map();
     this.nextGulp = 0;
+    this.nextReward = this.nextDiscovery = 0;
     this.nextMiss = this.nextShooter = this.nextRumble = 0;
     this.loading = new Map();
     // Fetch during game startup. Decode on the first gesture with the same
@@ -80,12 +90,17 @@ export class MergeAudio {
 
   stop() {
     this.generation++;
+    this.nextScore = this.nextWaveHit = 0;
+    this.warningAge = this.clearAge = this.dangerPeak = this.nextDanger = 0;
     for (const source of this.active) {
       try { source.stop(); } catch {}
     }
     this.active.clear();
     this.liquid.clear();
     this.pipes.clear();
+    this.discovery = false;
+    this.reward = null;
+    this.nextReward = this.nextDiscovery = 0;
     this.nextGulp = 0;
     this.nextMiss = this.nextShooter = this.nextRumble = 0;
     this.nextStart = 0;
@@ -93,16 +108,56 @@ export class MergeAudio {
     this.nextRoll = 0;
   }
 
+  playMenu(kind) {
+    if (this.muted || globalThis.document?.hidden) return;
+    this.unlock();
+    if (!this.context || this.context.state === 'closed') return;
+    // Let the settling splash take the place of the new shooter's blop.
+    if (kind === 'switch') this.nextShooter = this.context.currentTime + .45;
+    const generation = ++this.generation;
+    const play = () => this.splash(kind, this.context.currentTime, menuVolumes[kind], 1, 0, 'menu');
+    if (this.audible && !this.loading.has('details')) return play();
+    // The menu can be the first gesture. Only the latest action may
+    // finish loading, and never after stop, suspension or a long wait.
+    const deadline = performance.now() + 200;
+    return Promise.all([this.resuming, this.loading.get('details')]).then(() => {
+      if (generation === this.generation && this.audible && performance.now() < deadline) play();
+    });
+  }
+
+  playScore(model) {
+    if (!this.audible || !model.moving || model.value <= 0) return;
+    const now = this.context.currentTime;
+    if (now < this.nextScore) return;
+    this.nextScore = now + .30;
+    this.splash('score', now + .052, .055, .96 + model.gainIntensity * .18);
+  }
+
+  playWaveHit(strength) {
+    if (!this.audible || strength <= 0) return;
+    const now = this.context.currentTime;
+    if (now < this.nextWaveHit) return;
+    this.nextWaveHit = now + .125;
+    this.splash('waveHit', now, .077 + .083 * strength, 1.21 - .32 * strength);
+  }
+
+  updateGrowth({ ultimateGrowth, balls, radiusScale }) {
+    if (!ultimateGrowth || this.growth === ultimateGrowth || radiusScale <= ultimateGrowth.from + 1e-9) return;
+    this.growth = ultimateGrowth;
+    if (this.audible && balls.length) this.splash('growth', this.context.currentTime, .245, 1);
+  }
+
   playLaunch(power) {
-    this.cancelLiquid('comet', 'bloom', 'spawn', 'ghost');
+    this.cancelLiquid('comet', 'bloom', 'spawn', 'ghost', 'menu', ...liftSlots);
     if (this.muted || !this.context || this.context.state === 'closed' || power <= 0) return;
+    // A quick release supersedes any menu cue still awaiting first decode.
+    const generation = ++this.generation;
     this.nextRoll = this.context.currentTime + .046;
     const play = () => this.splash('launch', this.context.currentTime + .004,
       .18 + power * .20, .87 + power * .22 + .04 * this.random());
     if (this.context.state === 'running' && !this.loading.has('launch')) return play();
     // Only a fast first release may wait for decoding. Never replay a
     // backlog of movement, or resurrect an action after mute or restart.
-    const generation = this.generation;
     const deadline = performance.now() + 120;
     Promise.all([this.resuming, this.loading.get('launch')]).then(() => {
       if (generation === this.generation && !this.muted && performance.now() < deadline &&
@@ -181,7 +236,7 @@ export class MergeAudio {
   playPressure(kind, charge) {
     if (kind === 'cancel') {
       this.nextGulp = 0;
-      this.cancelLiquid('flight', 'gulp1', 'gulp2', 'gulp3', 'gulp4', 'gulp5');
+      this.cancelLiquid('flight', 'gulp1', 'gulp2', 'gulp3', 'gulp4', 'gulp5', ...liftSlots);
       return;
     }
     if (this.muted || this.context?.state !== 'running' || globalThis.document?.hidden) return;
@@ -189,6 +244,7 @@ export class MergeAudio {
     if (kind === 'flight') {
       this.splash('flight', now, .055, .91 + .038 * charge);
     } else if (kind === 'drain') {
+      this.cancelLiquid(...liftSlots);
       this.splash('drain', now, .205, .70);
     } else if (kind === 'gulp') {
       // Separate two-part glugs even if several letters land together.
@@ -196,12 +252,18 @@ export class MergeAudio {
       const rate = meterRates[charge - 1];
       this.splash('gulp', start, meterVolumes[charge - 1], rate, 0, 'gulp' + charge);
       this.nextGulp = start + .33 / rate;
+      // Follow the last audible glug even when several gains arrive together.
+      if (charge === 5 && this.lossAge === null) {
+        liftNotes.forEach((semitones, i) => {
+          this.splash('lift', start + .24 + i * .11, .185 + .025 * i, 2 ** (semitones / 12), 0, liftSlots[i]);
+        });
+      }
     }
   }
 
   updateSteam(state) {
     const now = this.context?.currentTime;
-    if (!state?.steam || this.muted || this.context?.state !== 'running' || globalThis.document?.hidden) {
+    if (!state || (!state.boiling && !state.steam) || this.muted || this.context?.state !== 'running' || globalThis.document?.hidden) {
       for (const { source, level } of this.pipes.values()) {
         level.setTargetAtTime(0, now, .012);
         source.stop(now + .06);
@@ -211,11 +273,12 @@ export class MergeAudio {
     }
     const buffer = this.buffers.get('pipes');
     if (!buffer) return;
-    // Both loops follow the actual animated vent intensity, including
-    // the brief entry puff. No independent clock or timer for the hiss.
+    // Keep pipe rumble running while boiling; the same hiss voice is
+    // silent between actual visible puffs. No independent hiss clock.
     const { boiling, hot, steam } = state;
     for (const kind of ['pipe', 'hiss']) {
       if (!this.pipes.has(kind)) {
+        if(!(kind==='pipe'?boiling:steam))continue;
         if (this.active.size >= maxVoices) return;
         const source = this.context.createBufferSource();
         const gain = this.context.createGain();
@@ -242,9 +305,127 @@ export class MergeAudio {
         const wisp = steam * (.072 + .068 * hot) * ventGain;
         const puff = wisp + Math.max(0, steam - .2) ** 1.5 * (.143 + .047 * hot);
         const hiss = puff <= .17 ? puff : .17 + .04 * Math.tanh((puff - .17) / .04);
-        level.setTargetAtTime(hiss, now, .020);
+        level.setTargetAtTime(hiss * hissGain, now, .020);
       }
     }
+  }
+
+  get audible() {
+    return !this.muted && this.context?.state === 'running' && !globalThis.document?.hidden;
+  }
+
+  queueDiscovery() {
+    if (!this.audible) return;
+    // Treat consecutive discoveries as one burst. Renew the quiet window
+    // on every tier and never interrupt a queued or sounding reward.
+    const now = this.context.currentTime;
+    if (now >= this.nextDiscovery && !this.liquid.has('reward')) this.discovery = true;
+    this.nextDiscovery = now + .9;
+  }
+
+  queueReward(batch) {
+    // The notice accumulates unlocks through a shot. Announce only a
+    // promotion, and let the strongest notice win within the same frame.
+    const rank = batch.tables.length ? 2 : batch.level > batch.fromLevel ? 1 : 0;
+    if (this.notice === batch && rank <= this.noticeRank) return;
+    this.notice = batch;
+    this.noticeRank = rank;
+    if (this.audible) this.reward = rewardSounds[rank];
+  }
+
+  updateRewards(events, tip, duration) {
+    const opening = tip && this.tip !== tip;
+    this.tip = tip;
+    const { discovery, reward } = this;
+    this.discovery = false;
+    this.reward = null;
+    if (!this.audible || this.lossAge !== null) return;
+    const now = this.context.currentTime;
+    if (opening && tip.age < duration) {
+      // The return slosh is baked at 66% of the actual tilt cycle.
+      this.splash('tip', now, .24, 1.05 / (duration - tip.age));
+    }
+    // The last event of the frame owns the visible banner. Higher
+    // counts retain the Havoc title without repeating its accent.
+    const chain = Math.min(4, events.at(-1)?.chain);
+    if (chain >= 2 && events[0].chain <= 4) {
+      this.splash(bannerSounds[chain - 2], now + .045, .12 + .025 * (chain - 2), 1, 0, 'banner');
+    }
+    if (!discovery && !reward) return;
+    let start = Math.max(now + .065, this.nextStart + .09, Math.min(this.nextReward, now + .48));
+    if (discovery) {
+      this.splash('discovery', start, .20, 1);
+      start += .48;
+      this.nextReward = start;
+    }
+    if (reward) {
+      const previous = this.liquid.get('reward');
+      if (previous?.start > now) start = previous.start;
+      this.splash(reward, start, reward === 'board' ? .24 : .225, 1, 0, 'reward');
+      this.nextReward = start + .43;
+    }
+  }
+
+  updateVortex(loss, warning, dt) {
+    const previous = this.lossAge;
+    this.lossAge = loss.active ? loss.age : null;
+    if (!this.audible) return;
+    const now = this.context.currentTime;
+    if (!loss.active) {
+      // The warning can flicker as a rolling blob skims the circle. Only
+      // announce sustained danger and meaningful increases in occupation.
+      if (warning) {
+        this.clearAge = 0;
+        this.warningAge += dt;
+        if (this.warningAge >= .18 && now >= this.nextDanger &&
+            (!this.dangerPeak || loss.danger > this.dangerPeak + .24)) {
+          this.dangerPeak = loss.danger;
+          this.nextDanger = now + .95;
+          this.splash('danger', now, .095 + .12 * loss.danger, .87 - .21 * loss.danger);
+        }
+      } else {
+        this.warningAge = 0;
+        if (this.dangerPeak && (this.clearAge += dt) >= .17) {
+          this.cancelLiquid('danger');
+          this.splash('relief', now, .16, 1.09);
+          this.dangerPeak = 0;
+        }
+      }
+      return;
+    }
+
+    if (previous === null) {
+      this.cancelLiquid('danger', 'relief', 'ghost', 'banner', 'tip', 'discovery', 'reward', ...liftSlots);
+      this.dangerPeak = this.warningAge = this.clearAge = this.nextDanger = 0;
+      this.nextSlurp = 0;
+      this.splash('vortex', now, loss.reduced ? .24 : .345, 1, loss.reduced ? 1 : 0);
+    }
+    if (previous === loss.age) return;
+    // At 80% of its drain route the head reaches the hole and the body
+    // has melted. Follow the accelerated visual clock in reduced motion.
+    if (now >= this.nextSlurp) {
+      for (const entry of loss.entries) {
+        const swallowed = entry.start + .80 * entry.duration;
+        if (swallowed <= previous || swallowed > loss.age) continue;
+        const size = Math.min(1, entry.radius / 1.35);
+        this.splash('slurp', now, .185 + .105 * size, 1.34 - .65 * size,
+          entry.id % 2, 'slurp' + (entry.id % 3));
+        this.nextSlurp = now + .112;
+        break;
+      }
+    }
+    if (previous < 2.60 && loss.age >= 2.60) this.splash('plop', now, .32, loss.reduced ? 1.18 : .90);
+  }
+
+  playLossPanel() {
+    if (this.audible) this.splash('sad', this.context.currentTime + .025, .24, 1);
+  }
+
+  playAgain() {
+    if (!this.audible) return;
+    const now = this.context.currentTime;
+    this.nextShooter = now + .35;
+    this.splash('restart', now, .305, 1);
   }
 
   updateTransfer(clock) {
@@ -260,9 +441,9 @@ export class MergeAudio {
     const now = this.context.currentTime;
     if (before < arrival && clock.age >= arrival) {
       this.cancelLiquid('comet');
-      this.splash('bloom', now, .24, clock.quick ? 1.22 : 1);
+      this.splash('bloom', now, .275, clock.quick ? 1.22 : 1);
     } else if (before < flash && clock.age >= flash) {
-      this.splash('comet', now, .145, clock.quick ? 1.19 : 1, clock.quick ? 1 : 0);
+      this.splash('comet', now, .21, clock.quick ? 1.19 : 1, clock.quick ? 1 : 0);
     }
   }
 
@@ -289,7 +470,7 @@ export class MergeAudio {
     for (const { value, ultimate, chain = 1, sources } of events) {
       const now = this.context.currentTime;
       if (wildId != null && sources?.some(source => source.id === wildId)) {
-        this.cancelLiquid('flight', 'comet', 'bloom');
+        this.cancelLiquid('flight', 'comet', 'bloom', ...liftSlots);
         this.splash('suction', now, .26, 1);
       }
       // Avoid piling identical attacks onto the scheduling horizon in a burst.
@@ -325,7 +506,7 @@ export class MergeAudio {
     const { clip, cuts, attack = .006, fade = .024 } = cues[kind];
     const buffer = this.buffers.get(clip);
     if (!buffer) return;
-    const tracked = clip === 'liquid' || clip === 'pipes';
+    const tracked = clip === 'liquid' || clip === 'pipes' || clip === 'vortex' || clip === 'rewards' || clip === 'details';
     if (tracked) this.cancelLiquid(slot);
     const [offset, end, correction = 1] = cuts[variant];
     const duration = end - offset;

@@ -60,7 +60,10 @@ export function predictShot(game,aim,candidate=game.launchCandidate()) {
 // is captured in that same simulation, even when it lies beyond the dots.
 export function predictShotTrace(game, aim, candidate = game.launchCandidate()) {
   if (!candidate || !aim) return {path:[],targetId:null};
-  const sim = new AimSimulation({ settings: game.settings, random: () => 0 });
+  const sim = new AimSimulation({ settings: game.settings, random: () => 0, automaticJourney:false });
+  sim.ultimateCount = game.ultimateCount;
+  sim.radiusScale = game.radiusScale;
+  sim.ultimateGrowth = game.ultimateGrowth ? {...game.ultimateGrowth} : null;
   sim.balls = game.balls.map(ball => ({ ...ball }));
   sim.nextId = game.nextId;
   if (candidate.ghost) {
@@ -70,6 +73,8 @@ export function predictShotTrace(game, aim, candidate = game.launchCandidate()) 
     sim.shockwaves = game.shockwaves.map(wave => ({ ...wave, hitIds: new Set(wave.hitIds) }));
   } else sim.currentId = game.currentId;
   sim.highest = game.highest;
+  sim.nextValue=game.nextValue;
+  sim.secondNextValue=game.secondNextValue;
   sim.charge = game.launchCharge;
   sim.shooterId = sim.currentId;
   sim.shooterDeflections=0;

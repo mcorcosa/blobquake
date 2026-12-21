@@ -33,3 +33,32 @@ export function saveDiscoveries(storage, discoveries) {
     storage?.setItem(discoveryKey, JSON.stringify([...discoveries].filter(isEvolution)));
   } catch {}
 }
+
+// Stage is the exact number of completed Ultimate merges in the run;
+// the player-facing tier is stage + 1. Keep this ledger independent of the
+// original 11-species tracker and achievement save.
+const tierDiscoveryKey = 'blobquake-tier-discoveries-v1';
+export const tierDiscoveryId = (value,stage) => `${value}:${stage}`;
+export function parseTierDiscovery(id) {
+  if(typeof id!=='string')return null;
+  const [valueText,stageText,...extra]=id.split(':');
+  const value=Number(valueText),stage=Number(stageText);
+  return !extra.length&&isEvolution(value)&&Number.isSafeInteger(stage)&&stage>=0&&id===tierDiscoveryId(value,stage)
+    ? {value,stage}:null;
+}
+export function baseTierDiscoveries(discoveries=[]) {
+  return new Set([tierDiscoveryId(2,0),...[...discoveries].filter(isEvolution).map(value=>tierDiscoveryId(value,0))]);
+}
+export function loadTierDiscoveries(storage,legacy=loadDiscoveries(storage)) {
+  try {
+    const saved=storage?.getItem(tierDiscoveryKey);
+    if(saved!=null) {
+      const ids=JSON.parse(saved);
+      if(Array.isArray(ids))return new Set([tierDiscoveryId(2,0),...ids.filter(parseTierDiscovery)]);
+    }
+  } catch {}
+  return baseTierDiscoveries(legacy);
+}
+export function saveTierDiscoveries(storage,discoveries) {
+  try {storage?.setItem(tierDiscoveryKey,JSON.stringify([...discoveries].filter(parseTierDiscovery)));}catch{}
+}

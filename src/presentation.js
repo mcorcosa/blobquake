@@ -115,6 +115,23 @@ export function fitPoolCamera(camera, width, height, arena = getArena('classic')
   const blobUpper = radius*s-farCenter*c+yLimit*(radius*c+farCenter*s)
     + radius*1.12*Math.hypot(1,yLimit);
   upper = Math.max(upper,blobUpper);
+  // The stacked dial and label need a little more vertical space on the
+  // shortest upright playfields. Keep the original framing whenever it fits.
+  const desiredHeadroom=Math.min(30,height*.18);
+  const gaugeDepth=gauge.y*c+gauge.z*s, gaugeVertical=gauge.y*s-gauge.z*c;
+  const projectedHeadroom=u=>{
+    const distance=Math.max(horizontal,(u-lower)/(2*yLimit));
+    const shift=(u+lower)/2;
+    return (1-(gaugeVertical-shift)/(tangent*(distance-gaugeDepth)))*height/2;
+  };
+  if(projectedHeadroom(upper)<desiredHeadroom) {
+    let low=upper,high=upper+4;
+    for(let i=0;i<16;i++) {
+      const middle=(low+high)/2;
+      if(projectedHeadroom(middle)<desiredHeadroom)low=middle;else high=middle;
+    }
+    upper=high;
+  }
   const distance = Math.max(horizontal, (upper-lower)/(2*yLimit));
   const shift = (upper+lower)/2;
   camera.fov=tableStyle.fov;
@@ -127,7 +144,7 @@ export function fitPoolCamera(camera, width, height, arena = getArena('classic')
   camera.updateMatrixWorld();
 }
 
-export function fitPitchedZoom(camera,width,height,arena,arenaMatrix) {
+export function fitPitchedZoom(camera,width,height,arena,arenaMatrix,radiusScale=1) {
   // Keep the original camera pose. Only widen the framing if a pitched shell
   // vertex would otherwise cross the normal screen margin.
   camera.zoom=1;
@@ -142,7 +159,7 @@ export function fitPitchedZoom(camera,width,height,arena,arenaMatrix) {
   }
   // The far end can lift the projected upper silhouette of a large jelly
   // above the rail, especially on the narrow, rounded arenas.
-  const radius=radiusFor(maxEvolution);
+  const radius=radiusFor(maxEvolution,config,radiusScale);
   const farZ=Math.min(...arena.outline.map(p=>p.z))+radius;
   for(let i=0;i<32;i++) {
     const theta=i*Math.PI/16;
@@ -331,6 +348,7 @@ export class PoolView {
     this.arenaRoot = new THREE.Group();
     this.scene.add(this.arenaRoot);
     this.tablePitch = 0;
+    this.evolutionScale = 1;
     this.camera = new THREE.PerspectiveCamera(tableStyle.fov, 1, 0.1, 120);
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -632,6 +650,8 @@ export class PoolView {
     this.aimCache = null;
     this.aimColor = new THREE.Color();
     this.aimWhite = new THREE.Color('#fff9dc');
+    this.aimPulsePhase = 0;
+    this.aimMotionPreference = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   }
 
   resize() {
@@ -647,7 +667,7 @@ export class PoolView {
     const farRail = gaugeAnchor(this.arena).project(this.camera);
     const layout = fitTwinElbows(this.camera, this.arena, width, height, farRail);
     const pipe = this.gauge.resize(layout);
-    this.transfer.resize(this.camera, width, height, layout, pipe);
+    this.transferLayout=layout;this.transferPipe=pipe;
     const socketX = layout.x * layout.scale;
     const socketY = layout.edge + layout.y * layout.scale;
     this.raycaster.setFromCamera(new THREE.Vector2(socketX*2/width,1-socketY*2/height),this.camera);
@@ -655,8 +675,10 @@ export class PoolView {
     this.gaugeSocket = {
       point:this.raycaster.ray.intersectPlane(crown,new THREE.Vector3()),
       x:socketX,y:socketY,origin:socketY-parseFloat(this.gaugeNode.style.top),
-      railTop:layout.edge,dialBottom:layout.dialBottom,
+      railTop:layout.edge,dialBottom:layout.dialBottom,plateBottom:layout.edge-1.4,
+      dialCenter:layout.edge+layout.dialY*layout.scale,
     };
+    this.fitEvolutionLevel();
     this.setTablePitch(this.tablePitch,true);
     this.renderer.setSize(width, height, false);
     this.onResize?.();
@@ -665,6 +687,25 @@ export class PoolView {
       effect.scoreHeight=effect.floatingScore.offsetHeight;
       effect.scoreFontSize=parseFloat(getComputedStyle(effect.floatingScore).fontSize);
     }
+  }
+
+  fitEvolutionLevel() {
+    this.levelCamera.zoom=1;
+    this.levelCamera.updateProjectionMatrix();
+    // Keep the original pose and FOV. Only use the existing framing zoom if
+    // a boosted largest body could cross the visible far edge.
+    if(this.evolutionScale>1)fitPitchedZoom(this.levelCamera,this.viewWidth,this.viewHeight,this.arena,new THREE.Matrix4(),this.evolutionScale);
+    const zoom=this.levelCamera.zoom,layout=this.transferLayout;
+    this.transfer.resize(this.levelCamera,this.viewWidth,this.viewHeight,{...layout,scale:layout.scale*zoom,
+      edge:this.viewHeight/2+(layout.edge-this.viewHeight/2)*zoom},this.transferPipe);
+  }
+
+  setEvolutionScale(scale=1) {
+    if(this.evolutionScale===scale)return;
+    this.evolutionScale=scale;
+    if(!this.levelCamera)return;
+    this.fitEvolutionLevel();
+    this.setTablePitch(this.tablePitch,true);
   }
 
   setTablePitch(angle, force = false) {
@@ -676,9 +717,9 @@ export class PoolView {
     this.arenaRoot.rotation.set(-angle,0,0);
     this.arenaRoot.position.copy(pivot).sub(pivot.clone().applyEuler(this.arenaRoot.rotation));
     this.arenaRoot.updateWorldMatrix(true,false);
-    if(angle) fitPitchedZoom(this.camera,this.viewWidth,this.viewHeight,this.arena,this.arenaRoot.matrixWorld);
+    if(angle) fitPitchedZoom(this.camera,this.viewWidth,this.viewHeight,this.arena,this.arenaRoot.matrixWorld,this.evolutionScale??1);
     else {
-      this.camera.zoom=1;
+      this.camera.zoom=this.levelCamera?.zoom??1;
       this.camera.updateProjectionMatrix();
     }
     for (let i=0;i<this.arenaClip.length;i++) {
@@ -689,15 +730,16 @@ export class PoolView {
     const socket = this.gaugeSocket;
     if (!socket?.point) return;
     const projected = socket.point.clone().applyMatrix4(this.arenaRoot.matrixWorld).project(this.camera);
-    const scale = angle ? projected.x*this.viewWidth/(2*socket.x) : 1;
-    const dy = angle ? (1-projected.y)*this.viewHeight/2-socket.y : 0;
-    for (const layer of this.gaugeNode.querySelectorAll('canvas')) {
+    const reframed=angle||this.camera.zoom!==1;
+    const scale = reframed ? projected.x*this.viewWidth/(2*socket.x) : 1;
+    const dy = reframed ? (1-projected.y)*this.viewHeight/2-socket.y : 0;
+    for (const layer of this.gaugeNode.querySelectorAll('canvas, .gauge-multiplier-layer')) {
       layer.style.transformOrigin = `50% ${socket.origin}px`;
-      layer.style.transform = angle ? `translateY(${dy}px) scale(${scale})` : '';
+      layer.style.transform = reframed ? `translateY(${dy}px) scale(${scale})` : '';
     }
     const mappedY = y => socket.y+dy+(y-socket.y)*scale;
     this.host.style.setProperty('--rail-top', `${mappedY(socket.railTop)}px`);
-    this.host.style.setProperty('--dial-bottom', `${mappedY(socket.dialBottom)}px`);
+    this.host.style.setProperty('--dial-bottom', `${mappedY(socket.plateBottom??socket.dialBottom)}px`);
   }
 
   worldPoint(clientX, clientY) {
@@ -764,6 +806,7 @@ export class PoolView {
         this.jellyEffects.recordImpact(ball, state.vx, state.vz, state.trail, impact, waveHit);
         this.havoc.impact(ball,state.vx,state.vz,impact,waveHit,bank);
         this.recordImpactPuff(ball, impact, waveHit,bank,Math.atan2(ball.vz-state.vz,ball.vx-state.vx));
+        if (waveHit) this.onWaveHit?.(impact);
         if (!waveHit && impact>this.pendingImpact) {
           this.pendingImpact=impact;
           this.pendingImpactBank=bank;
@@ -820,6 +863,8 @@ export class PoolView {
 
   syncBalls(game, aim, aiming, dt, candidate) {
     const { balls } = game;
+    const pressure=game.evolutionPressure??0;
+    const evolutionTime=this.aimMotionPreference?.matches?0:this.styleTime;
     this.faceNeeds.clear();this.idleValues.clear();
     const wildId = this.transfer.clock.revealing ? null : game.wildBall?.id;
     const live = new Set(balls.map(ball => ball.id));
@@ -839,7 +884,11 @@ export class PoolView {
       const threat=updateAimThreat(state.threat,dt,targeted?aim.power:null,physicalReaction||shooter,ratio);
       const reaction = shooter ? 'aim' : ball.reactionFor > 0 ? ball.reaction :
         flinch ? 'surprise' : threat.face??(speed > 0 ? 'roll' : 'idle');
-      if (!this.ballMeshes.has(ball.id)) this.ballMeshes.set(ball.id, this.createBallMeshes(ball.value,reaction));
+      if (!this.ballMeshes.has(ball.id)) {
+        const fresh=this.createBallMeshes(ball.value,reaction);
+        fresh.sheen.material.uniforms.evolutionSeed.value=(ball.id*.618034%1)*Math.PI*2;
+        this.ballMeshes.set(ball.id,fresh);
+      }
       const meshes = this.ballMeshes.get(ball.id);
       const { root, rolling, shadow, caustic } = meshes;
       const effect = this.effects.find(effect => effect.event.id === ball.id);
@@ -848,7 +897,7 @@ export class PoolView {
       const growth = effect ? THREE.MathUtils.lerp(effect.event.previousRadius, ball.radius, eased) : ball.radius;
       const reveal=effect?.event.sources ? fusionPose(effect.age).resultScale : 1;
       const radius = growth*(.12+.88*reveal);
-      const lighting=blobLighting(radius);
+      const lighting=blobLighting(radius,pressure);
       const resting=reaction==='idle'&&(!effect||effect.age>=effect.reward.growthDuration);
       if(resting)this.idleValues.add(ball.value);
       const living=updateLivingIdle(state.living,dt,resting,
@@ -881,6 +930,8 @@ export class PoolView {
       meshes.uniforms.aimShiver.value.set(threat.swayX,threat.swayZ);
       meshes.face.material.emissiveIntensity=lighting.bodyEmission;
       meshes.sheen.material.uniforms.gelGlow.value=lighting.gelGlow;
+      meshes.sheen.material.uniforms.evolutionPressure.value=pressure;
+      if(pressure>0)meshes.sheen.material.uniforms.evolutionTime.value=evolutionTime;
       const wild = ball.id === wildId;
       if (meshes.wild !== wild) {
         meshes.wild = wild;
@@ -971,6 +1022,11 @@ export class PoolView {
     ghost.root.scale.setScalar(candidate.radius);
     ghost.face.material.opacity = alpha;
     ghost.sheen.material.uniforms.ghostAlpha.value = alpha;
+    const pressure=game.evolutionPressure??0;
+    ghost.face.material.emissiveIntensity=.33+.14*pressure;
+    ghost.sheen.material.uniforms.gelGlow.value=.16+.36*pressure;
+    ghost.sheen.material.uniforms.evolutionPressure.value=pressure;
+    if(pressure>0)ghost.sheen.material.uniforms.evolutionTime.value=this.aimMotionPreference?.matches?0:this.styleTime;
     ghost.sheen.material.uniforms.wildGel.value = game.launchCharge === fullCharge ? 1 : 0;
     ghost.sheen.material.uniforms.wildTime.value = this.styleTime;
   }
@@ -992,7 +1048,7 @@ export class PoolView {
     const previous = this.styleFlights.at(-1);
     const right = previous ? previous.x < this.viewWidth / 2 : impactX < this.viewWidth / 2;
     const x = this.viewWidth * (right ? .76 : .24);
-    const y = Math.max(this.gaugeSocket.dialBottom + 44, (1 - world.y) * this.viewHeight / 2 - 67);
+    const y = Math.max((this.gaugeSocket.plateBottom??this.gaugeSocket.dialBottom) + 44, (1 - world.y) * this.viewHeight / 2 - 67);
     if (this.styleFlights.length >= 5) {
       const oldest = this.styleFlights.shift();
       oldest.node.remove();
@@ -1027,7 +1083,7 @@ export class PoolView {
       const eased = travel * travel;
       const curve = Math.sign(flight.x - this.viewWidth / 2) * Math.sin(travel * Math.PI) * this.viewWidth * .045;
       const x = THREE.MathUtils.lerp(flight.x, this.viewWidth / 2, eased) + curve;
-      const y = THREE.MathUtils.lerp(flight.y, this.gaugeSocket.dialBottom - 13, eased);
+      const y = THREE.MathUtils.lerp(flight.y, this.gaugeSocket.dialCenter??this.gaugeSocket.dialBottom - 13, eased);
       flight.node.style.left = x + 'px';
       flight.node.style.top = y + 'px';
       flight.node.style.opacity = String(1 - travel ** 4);
@@ -1048,7 +1104,7 @@ export class PoolView {
   updateStyle(game, dt) {
     this.styleTime += dt;
     this.updateStyleFlights(game, dt);
-    const state = this.gauge.draw(this.styleShown, this.styleTime, game.charge);
+    const state = this.gauge.draw(this.styleShown, this.styleTime, game.charge, game.phase!=='gameover' && !!this.styleShown);
     // Let the last visible wisps fade through a drain or Wild recoil.
     // Clearing the board resets the target before the glass has settled.
     if (game.phase === 'gameover' || !this.styleShown) this.onSteam?.(null);
@@ -1109,15 +1165,23 @@ export class PoolView {
     }
     const { dots } = this.aimCache;
     const power = aim.power;
-    // Interpolate hue while keeping saturation vivid at intermediate pulls.
+    // Keep power continuous over the bend: one hue, opacity and size profile
+    // for the whole ordered guide. Integrate the swell separately from solver
+    // caching so steering and power changes never restart its travel.
     const color = this.aimColor.setHSL(aimPowerHue(power), .96, .55, THREE.SRGBColorSpace);
+    const reduced = this.aimMotionPreference?.matches;
+    if (!reduced) this.aimPulsePhase = ((this.aimPulsePhase ?? 0) + dt * (3.25 + 5.75 * power)) % 8;
+    const baseScale = .54 + .89 * power ** .88;
+    const opacity = .50 + .50 * power ** .90;
     for (let i = 0; i < dots.length; i++) {
       const point = dots[i], dot = this.aimDots[i];
       const merge = point.kind === 'merge';
-      dot.position.set(point.x, merge ? .10 : point.outgoing ? .084 : aimDotHeight, point.z);
-      dot.material.color.copy(color).lerp(this.aimWhite, merge ? .56 : point.outgoing ? .30 : 0);
-      dot.material.opacity = merge ? 1 : .72 + .28 * power;
-      dot.scale.setScalar((.85 + .75 * power) * (merge ? 1.48 : point.outgoing ? .86 : 1));
+      const swell = reduced ? 1 : 1 + .095 * (.5 + .5 * Math.cos((i - this.aimPulsePhase) * Math.PI / 4)) ** 2;
+      dot.position.set(point.x, merge ? .10 : aimDotHeight, point.z);
+      dot.material.color.copy(color);
+      if (merge) dot.material.color.lerp(this.aimWhite, .56);
+      dot.material.opacity = merge ? 1 : opacity;
+      dot.scale.setScalar((merge ? Math.max(1.05, baseScale * 1.26) : baseScale) * swell);
       dot.visible = true;
     }
   }
@@ -1372,6 +1436,7 @@ export class PoolView {
   }
 
   clear() {
+    this.journeyVisual=null;
     this.setTablePitch(0);
     this.loss.clear();
     this.transfer.clear();
@@ -1406,6 +1471,44 @@ export class PoolView {
     this.chainFlourish.hidden = true;
     for (const effect of this.effects) this.disposeEffect(effect);
     this.effects = [];
+  }
+
+  applyJourneyPose() {
+    const visual=this.journeyVisual;
+    if(!visual||visual.reduced)return;
+    const {journey,arriving,progress}=visual;
+    const eased=progress*progress*(3-2*progress);
+    for(const [id,meshes] of this.ballMeshes) {
+      const index=journey.carry.findIndex(item=>item.id===id);
+      if(index===-1) {
+        if(!arriving)meshes.root.scale.multiplyScalar(1-.8*eased);
+        continue;
+      }
+      const {from,to}=journey.carry[index];
+      const centerX=(index-(journey.carry.length-1)/2)*1.12;
+      const start=arriving?{x:centerX,z:-.65}:from;
+      const end=arriving?to:{x:centerX,z:-.65};
+      meshes.root.position.x=THREE.MathUtils.lerp(start.x,end.x,eased);
+      meshes.root.position.z=THREE.MathUtils.lerp(start.z,end.z,eased);
+      // The carry glides toward open screen space before climbing, then
+      // descends to its legal physical position under the new board.
+      const elevation=arriving?1.38*(1-progress*progress):1.38*eased;
+      meshes.root.position.y+=elevation;
+      const stretch=1+.13*Math.sin(Math.PI*progress);
+      meshes.root.scale.y*=stretch;
+      meshes.root.scale.x/=Math.sqrt(stretch);
+      meshes.root.scale.z/=Math.sqrt(stretch);
+    }
+  }
+
+  landJourney(balls) {
+    for(const ball of balls) {
+      const state=this.rollStates.get(ball.id);
+      if(!state)continue;
+      registerMergeRecoil(state.motion,ball,.73,1);
+      this.jellyEffects.recordImpact(ball,0,-2,state.trail,.86,true);
+      this.recordImpactPuff(ball,.83,false,false,Math.PI/2);
+    }
   }
 
   retireBall(meshes) {
@@ -1445,7 +1548,7 @@ export class PoolView {
     }
     if(this.preparationTask!==null)return;
     if(ready&&!dragging) {
-      const signature=`${game.currentId}:${game.nextValue}:${game.charge}:${game.balls.map(b=>b.value).join(',')}`;
+      const signature=`${game.currentId}:${game.nextValue}:${game.secondNextValue}:${game.charge}:${game.balls.map(b=>b.value).join(',')}`;
       if(signature!==this.preparationSignature) {
         this.preparationSignature=signature;this.preparationQueue=likelyBlobSkins(game);
       }
@@ -1515,6 +1618,7 @@ export class PoolView {
   }
 
   render(game, aim, dt, mergeEvents, aiming = Boolean(aim), candidate = game.launchCandidate()) {
+    this.setEvolutionScale(game.ultimateRadiusTarget??1);
     this.setTablePitch(game.ultimateTipAngle);
     if(!this.loss.active)this.trackMotion(game.balls);
     for (const event of mergeEvents) this.addMergeEffect(event);
@@ -1556,6 +1660,7 @@ export class PoolView {
       this.chainFlourish.style.transform = `translateX(-50%) scale(${1 + .21 * Math.sin(Math.min(1, phase * 3) * Math.PI)})`;
     }
     this.updateStyle(game, dt);
+    this.applyJourneyPose();
     const warm=this.effectWarmDrawQueue.splice(0);
     const beforeInput=game.phase==='ready'&&!aiming&&!this.canvas.classList.contains('dragging');
     if(beforeInput) for(const mesh of warm) this.scene.add(mesh);

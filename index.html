@@ -19,7 +19,7 @@
       <header class="hud">
         <h1><img src="/src/blobquake-squish.png" width="374" height="467" alt="Blobquake"></h1>
         <div class="score-card">
-          <span class="score-label">SCORE<output id="style-multiplier" aria-label="Style multiplier">×1.0</output></span>
+          <span class="score-label">SCORE</span>
           <output id="score" aria-label="Score">0</output>
           <div id="score-reels" aria-hidden="true"></div>
           <button id="sound-toggle" class="sound-toggle" type="button" aria-label="Mute merge sounds" aria-pressed="false">
@@ -30,10 +30,11 @@
             </svg>
           </button>
         </div>
-        <div class="next-card">
-          <canvas id="next-ball" class="next-ball" role="img" aria-label="Next creature"></canvas>
-          <div class="next-label">NEXT</div>
-        </div>
+        <button id="swap-next" class="next-card" type="button" aria-label="Swap the two upcoming creatures" title="Swap upcoming creatures (right click during play)">
+          <canvas id="next-ball" class="next-ball" role="img" aria-label="First upcoming creature"></canvas>
+          <span class="next-label">NEXT <b aria-hidden="true">⇄</b></span>
+          <span class="next-second"><canvas id="second-next-ball" role="img" aria-label="Second upcoming creature"></canvas><span class="next-second-label">2</span></span>
+        </button>
       </header>
       <section class="evolutions" aria-label="Evolution tracker">
         <div id="tracker" class="tracker"></div>
@@ -53,14 +54,60 @@
         </button>
       </nav>
       <section id="playfield" class="playfield" aria-label="Blobquake arena">
-        <div id="canvas-host" class="canvas-host"></div>
+        <div id="canvas-host" class="canvas-host"><output id="style-multiplier" aria-label="Style multiplier">×1.0</output></div>
+        <div id="journey-banner" class="journey-banner" hidden aria-live="polite">
+          <div class="journey-veil"></div>
+          <div class="journey-card"><span id="journey-stage" class="journey-stage">Stage 2</span><strong id="journey-name">Crystal</strong><span class="journey-carry" id="journey-carry">3 heroes carried</span></div>
+        </div>
         <div id="game-over" class="game-over" hidden>
-          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="end-title">
-            <h2 id="end-title">Shooting circle blocked</h2>
-            <p id="end-explanation">There’s no room for the next creature anywhere in the marked circle. Keep the circle clear to stay in play.</p>
-            <div class="final-score-label">FINAL SCORE</div>
-            <div id="final-score" class="final-score">0</div>
-            <button id="restart" type="button">Play again</button>
+          <div class="dialog run-report" role="dialog" aria-labelledby="end-title" aria-describedby="end-explanation">
+            <header class="report-hero">
+              <div id="overall-medal" class="grade-medal" role="img" data-grade="D" aria-label="Overall grade D"><span id="overall-grade">D</span></div>
+              <div class="report-heading">
+                <h2 id="end-title">Run report</h2>
+                <p id="grade-message" class="grade-message">Nice start!</p>
+                <p id="end-explanation" class="loss-reason">Launch circle blocked.</p>
+              </div>
+            </header>
+            <section class="report-results" aria-label="Category grades">
+              <div class="report-row report-style">
+                <div class="report-style-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M17 2 5 18h10l-1 12 13-17H17l1-11Z" fill="currentColor" stroke="#24103e" stroke-width="2" stroke-linejoin="round"/></svg></div>
+                <div class="report-details">
+                  <div class="report-label">Style <span class="style-weight" title="Style contributes twice to the overall grade. An S overall requires S Style.">COUNTS DOUBLE</span></div>
+                  <div id="style-feats" class="report-stat">0 banks · 0 chain bonuses</div>
+                  <div id="style-rate" class="report-tip">0 feats / 0 shots</div>
+                </div>
+                <span id="style-grade" class="category-grade" role="img" data-grade="D" aria-label="Style grade D">D</span>
+              </div>
+              <div class="report-row report-score">
+                <div class="report-points-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3 19.8 12.1 30 13l-7.7 6.7 2.4 9.9L16 24l-8.7 5.6 2.4-9.9L2 13l10.2-.9L16 3Z" fill="currentColor" stroke="#4b2631" stroke-width="2" stroke-linejoin="round"/></svg></div>
+                <div class="report-details">
+                  <div class="report-label">Score</div>
+                  <div class="report-stat">Run points</div>
+                </div>
+                <span id="score-grade" class="category-grade" role="img" data-grade="D" aria-label="Score grade D">D</span>
+              </div>
+              <div class="report-row report-blobs">
+                <canvas id="report-highest" class="report-portrait" role="img" aria-label="Highest evolution"></canvas>
+                <div class="report-details">
+                  <div class="report-label">Blobs evolved</div>
+                  <div id="run-evolutions" class="report-stat">1 / 11 this run</div>
+                </div>
+                <span id="evolution-grade" class="category-grade" role="img" data-grade="D" aria-label="Evolution grade D">D</span>
+              </div>
+              <div class="report-row report-board">
+                <svg id="report-board-shape" class="report-board-shape" viewBox="-4.2 -7.3 8.4 14.6" role="img" aria-label="Board reached"><path fill="#086979" stroke="#b899ff" stroke-width=".55"></path><g></g></svg>
+                <div class="report-details">
+                  <div class="report-label">Board reached</div>
+                  <div id="run-board" class="report-stat">Classic · Stage 1</div>
+                </div>
+                <span id="board-grade" class="category-grade" role="img" data-grade="D" aria-label="Board grade D">D</span>
+              </div>
+            </section>
+            <div class="report-bottom">
+              <div class="report-final"><div class="report-final-label">FINAL SCORE</div><div id="final-score" class="final-score">0</div></div>
+              <button id="restart" class="report-restart" type="button">Play again <span aria-hidden="true">↻</span></button>
+            </div>
           </div>
         </div>
       </section>

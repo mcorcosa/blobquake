@@ -128,7 +128,7 @@ export class PlayerProgression {
     if(snapshot===this.savedSnapshot) return;
     try { this.storage?.setItem(progressionKey,snapshot);this.savedSnapshot=snapshot; } catch {}
   }
-  startRun(id) { this.run={table:getArena(id).id,banks:0,waves:0,merges:0,comboQualified:false,halves:new Set(),ultimates:0,streak:0}; }
+  startRun(id) { this.run={table:getArena(id).id,banks:0,waves:0,merges:0,comboQualified:false,halves:new Set(),ultimates:0,streak:0,boards:new Map()}; }
   max(stat,value) { this.stats[stat]=Math.max(this.stats[stat],value); }
   gain(stat,value=1) { this.stats[stat]=Math.min(Number.MAX_SAFE_INTEGER,this.stats[stat]+value); }
   progress(achievement) { return Math.min(achievement.target,achievement.boardId ? this.tableScores[achievement.boardId] : this.stats[achievement.stat] ?? 0); }
@@ -136,6 +136,9 @@ export class PlayerProgression {
   record(event) {
     const table=this.run.table;
     if(event.type==='run') { this.startRun(event.table); return; }
+    if(event.type==='journey'){this.run.table=getArena(event.table).id;return;}
+    let board=this.run.boards.get(table);
+    if(!board){board={banks:0,waves:0,halves:new Set()};this.run.boards.set(table,board);}
     const fromLevel=this.level;
     if(event.type==='discovery') this.max('discovered',event.count);
     if(event.type==='board') {
@@ -146,28 +149,29 @@ export class PlayerProgression {
       if(++this.run.merges===25) this.gain('mergeRuns');
       if(!this.run.comboQualified&&event.shotMerges>=2) {this.run.comboQualified=true;this.gain('comboRuns');}
       this.gain('merges'); this.gain('totalScore',event.award ?? event.value); this.max('highScore',event.score);
-      this.tableScores[table]=Math.max(this.tableScores[table],event.score);
+      const boardScore=event.boardScore??event.score;
+      this.tableScores[table]=Math.max(this.tableScores[table],boardScore);
       this.max('worldTour',Object.values(this.tableScores).filter(score=>score>=1000).length);
       this.max('shotMerges',event.shotMerges); this.max('independentPairs',event.independentPairs);
-      if(event.cushions>0) { this.gain('bankMerges'); this.max('bankDepth',event.cushions); this.run.banks++; }
+      if(event.cushions>0) { this.gain('bankMerges'); this.max('bankDepth',event.cushions); this.run.banks++;board.banks++; }
       if(event.deflected) this.gain('deflectionMerges');
       if(event.waveInduced) this.gain('waveMerges');
       if(event.ultimate) { this.max('ultimate',1); this.max('runUltimates',++this.run.ultimates); }
-      if(table==='classic') this.max('classicScore',event.score);
-      if(table==='crystal') this.max('crystalBanks',this.run.banks);
+      if(table==='classic') this.max('classicScore',boardScore);
+      if(table==='crystal') this.max('crystalBanks',board.banks);
       if(table==='capsule') this.max('capsuleCombo',event.shotMerges);
       if(table==='butterfly' && event.waveInduced) this.max('butterflyWave',1);
       if(table==='pinball') this.max('pinballHits',event.bumpers);
-      if(table==='infinity') this.max('infinityScore',event.score);
+      if(table==='infinity') this.max('infinityScore',boardScore);
     }
     if(event.type==='merge' && event.wave) {
-      this.gain('waves'); this.run.waves++; this.max('shotWaves',event.shotWaves);
+      this.gain('waves'); this.run.waves++;board.waves++; this.max('shotWaves',event.shotWaves);
       if(this.run.waves===5) this.gain('waveRuns');
       if(event.power<.1) this.max('gentleWave',1);
       if(event.panicWave) this.max('panicWave',1);
-      if(event.z!==0) this.run.halves.add(Math.sign(event.z));
-      if(table==='hourglass') this.max('hourglassHalves',this.run.halves.size);
-      if(table==='volcano') this.max('volcanoWaves',this.run.waves);
+      if(event.z!==0) {this.run.halves.add(Math.sign(event.z));board.halves.add(Math.sign(event.z));}
+      if(table==='hourglass') this.max('hourglassHalves',board.halves.size);
+      if(table==='volcano') this.max('volcanoWaves',board.waves);
     }
     if(event.type==='wave-end') this.max('wavePush',event.pushed);
     if(event.type==='shot-end') {

@@ -5,7 +5,7 @@ import { arenas, fitsArena } from '../src/arenas.js';
 
 function seedUltimate(duration = config.ultimateProtectionDuration, tipDuration = 0) {
   let draws = 0;
-  const game = new PoolGame({ settings: { ...config, ultimateProtectionDuration: duration, ultimateTipDuration: tipDuration }, random: () => { draws++; return .99; } });
+  const game = new PoolGame({ automaticJourney:false,settings: { ...config, ultimateProtectionDuration: duration, ultimateTipDuration: tipDuration }, random: () => { draws++; return .99; } });
   const a = game.createBall(2048, 0, -4.4);
   const b = game.createBall(2048, 0, -4.4);
   a.z -= a.radius * .86;
@@ -18,6 +18,7 @@ function seedUltimate(duration = config.ultimateProtectionDuration, tipDuration 
   // Deliberately oversized test-only preview to stress the placement guard;
   // real generation now caps at 256 even after Ultimate.
   game.nextValue = 1024;
+  game.secondNextValue = 1024;
   return { game, survivor, draws: () => draws };
 }
 
@@ -42,7 +43,7 @@ test('ultimate repulsion rewards an otherwise blocked identical blast without re
   assert.equal(before.game.phase, 'gameover');
   assert.equal(before.game.nextValue, 1024);
   assert.equal(before.draws(), 0);
-  assert.equal(settle(after.game), 375);
+  assert.equal(settle(after.game), 373);
   assert.equal(after.game.phase, 'ready');
   assert.deepEqual([after.game.currentBall.value, after.game.currentBall.x, after.game.currentBall.z], [1024, 0, config.spawnZ]);
   assert.equal(after.draws(), 1, 'only ordinary next-preview generation occurs');
@@ -132,9 +133,9 @@ test('a crowded ultimate with chain contacts settles in bounded time', () => {
     }
   }
   game.currentId = null; game.phase = 'moving'; game.highest = 2048; game.nextValue = 1024; // test-only oversized footprint
-  assert.equal(settle(game), 460);
+  assert.equal(settle(game), 987);
   assert.equal(game.phase, 'ready');
-  assert.equal(game.score, 4576);
+  assert.equal(game.score, 5024); // Larger survivors create additional physical chain contacts.
   assert.equal(game.ultimateProtectionFor, 0);
   assert.equal(game.ultimateProtectionHitIds.size, 0);
 });

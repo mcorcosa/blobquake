@@ -22,7 +22,7 @@ for (const arena of arenas) {
       const { x, y, angle, dialY, edge, scale, path } = fixture;
       if (width === 390) assert.equal(fixture.setback, 0, 'tall portrait keeps the approved mounts');
       if (height < 400) assert.ok(fixture.setback > 0, 'compact sockets sit behind the WebGL surface');
-      assert.ok(edge + (dialY - 114 * .24) * scale >= 0, 'dial clears the header');
+      assert.ok(edge + (dialY - 114 * fixture.dialSize) * scale >= 0, 'dial clears the header');
       assert.ok((x + 14) * scale < width / 2, 'sockets stay in frame');
       assert.ok(Math.abs(x * scale - offsets[arena.id] * anchor.x * width / 290) < 1e-6);
       assert.ok(path.endsWith(`L ${x} ${y}`));

@@ -29,8 +29,8 @@ function restSamples(value) {
   return previewSamples.get(value);
 }
 
-export function projectLaunchBody(camera,width,height,value,settings=config) {
-  const radius=radiusFor(value,settings),spawnZ=settings.spawnZ;
+export function projectLaunchBody(camera,width,height,value,settings=config,radiusScale=1) {
+  const radius=radiusFor(value,settings,radiusScale),spawnZ=settings.spawnZ;
   const {points,support}=restSamples(value);
   const ground=THREE.MathUtils.clamp(.89/support,.77,1.12),lateral=1/Math.sqrt(ground);
   const orientation=uprightOrientation({x:0,z:spawnZ},camera.position);
@@ -47,8 +47,8 @@ export function projectLaunchBody(camera,width,height,value,settings=config) {
   return {width:(maxX-minX)*width/2,height:(maxY-minY)*height/2};
 }
 
-export function nextPortraitSize(camera,width,height,value,settings=config) {
-  const body=projectLaunchBody(camera,width,height,value,settings);
+export function nextPortraitSize(camera,width,height,value,settings=config,radiusScale=1) {
+  const body=projectLaunchBody(camera,width,height,value,settings,radiusScale);
   const canvasWidth=body.width/portraitBody.width,canvasHeight=body.height/portraitBody.height;
   return {body,canvasWidth,canvasHeight,bottomPadding:canvasHeight*portraitBody.bottomPadding};
 }

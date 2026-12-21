@@ -5,7 +5,11 @@ import { cues, recordings } from '../src/splashes.js';
 import { TransferClock, transferTiming } from '../src/wild-transfer.js';
 import { PoolView } from '../src/presentation.js';
 import { newJellyMotion } from '../src/jelly-motion.js';
+import { drainSchedule, lossDuration } from '../src/loss-vortex.js';
 import { MergeAudio } from '../src/audio.js';
+import { PoolGame } from '../src/game.js';
+import { ScoreReels } from '../src/score-reels.js';
+import { getArena } from '../src/arenas.js';
 
 function recordCues(currentTime = 0) {
   const audio = new MergeAudio();
@@ -139,7 +143,141 @@ test('rolling follows the fastest blob, yields to impacts and goes quiet at rest
   assert.deepEqual(splashes.map(([kind]) => kind), ['roll', 'roll', 'hit']);
 });
 
-test('all seven WAVs contain every selected cut', () => {
+test('one progression notice sounds once at its highest reward, with room for discovery', () => {
+  const { audio, splashes } = recordCues();
+  for (const kind of ['achievement', 'level', 'board']) {
+    const batch = { tables: [], achievements: [{}, {}], fromLevel: 2, level: 2 };
+    audio.queueReward(batch);
+    if (kind !== 'achievement') {
+      batch.level++;
+      audio.queueReward(batch);
+    }
+    if (kind === 'board') {
+      batch.tables.push({}, {});
+      audio.queueReward(batch);
+      audio.queueDiscovery();
+    }
+    audio.updateRewards([], null);
+    batch.achievements.push({});
+    audio.queueReward(batch);
+    audio.updateRewards([], null);
+    audio.context.currentTime += 2;
+  }
+  assert.deepEqual(splashes.map(x => x[0]), ['achievement', 'level', 'discovery', 'board']);
+  assert.ok(splashes[3][1] > splashes[2][1] + .45);
+});
+
+test('a four-tier cascade shares one discovery until there has been a quiet gap', () => {
+  const { audio, splashes } = recordCues();
+  for (const time of [0, .28, .85, 1.24, 2.2]) {
+    audio.context.currentTime = time;
+    audio.queueDiscovery();
+    audio.updateRewards([], null);
+  }
+  assert.deepEqual(splashes.map(x => x[0]), ['discovery', 'discovery']);
+  assert.ok(splashes[0][1] < .1 && splashes[1][1] >= 2.2);
+});
+
+test('each visible banner gets one escalating accent, including a frame crossing Havoc', () => {
+  const { audio, splashes } = recordCues();
+  for (const chains of [[1], [2], [3], [4, 5], [6], [7]]) {
+    audio.updateRewards(chains.map(chain => ({ chain })), null);
+    audio.context.currentTime += .6;
+  }
+  assert.deepEqual(splashes.map(x => x[0]), ['double', 'triple', 'havoc']);
+  assert.ok(splashes[0][2] < splashes[1][2] && splashes[1][2] < splashes[2][2]);
+  audio.updateRewards([2, 3, 4].map(chain => ({ chain })), null);
+  assert.equal(splashes.length, 4);
+  assert.equal(splashes.at(-1)[0], 'havoc');
+});
+
+test('table return stays aligned to the real tilt, and mute and stop discard queued rewards', () => {
+  const { audio, splashes } = recordCues();
+  const tip = { age: .015 };
+  audio.updateRewards([{ chain: 1, ultimate: true }], null, 1.05);
+  assert.equal(splashes.length, 0);
+  audio.updateRewards([], tip, 1.05);
+  assert.ok(Math.abs(1.05 / splashes[0][3] + tip.age - 1.05) < .001);
+  tip.age = .35;
+  audio.updateRewards([], tip, 1.05);
+  audio.queueDiscovery();
+  audio.queueReward({ tables: [{}] });
+  audio.stop();
+  audio.updateRewards([], tip, 1.05);
+  audio.setMuted(true);
+  audio.queueDiscovery();
+  audio.queueReward({ tables: [{}] });
+  const quietTip = { age: .02 };
+  audio.updateRewards([{ chain: 3 }], quietTip, 1.05);
+  audio.setMuted(false);
+  audio.updateRewards([], quietTip, 1.05);
+  assert.deepEqual(splashes.map(x => x[0]), ['tip']);
+});
+
+test('moving score reels get short quiet microbubbles with a chain cooldown and no reset sound', () => {
+  const { audio, splashes } = recordCues();
+  const reels = new ScoreReels();
+  for (const [time, score] of [[0, 0], [.05, 4], [.095, 8], [.16, 16], [.4, 1024], [1, 0]]) {
+    audio.context.currentTime = time;
+    reels.set(score);
+    audio.playScore(reels);
+    reels.tick(.02);
+  }
+  assert.deepEqual(splashes.map(x => x[0]), ['score', 'score']);
+  assert.ok(splashes.every(x => x[2] < .08 && x[1] < .6));
+});
+
+test('ordinary and Ultimate wave contacts displace water once per burst, unrelated impacts stay out', () => {
+  for (const ultimate of [false, true]) {
+    const { audio, splashes } = recordCues();
+    const game = new PoolGame();
+    const balls = [game.createBall(4, .5, 0), game.createBall(4, -.5, 0)];
+    game.balls = balls;
+    const view = {
+      arena: getArena('classic'), jellyEffects: { recordImpact() {} }, havoc: { impact() {} },
+      recordImpactPuff() {}, onWaveHit: strength => audio.playWaveHit(strength),
+      rollStates: new Map(balls.map(ball => [ball.id, { ...ball, motion: newJellyMotion() }])),
+    };
+    const track = () => PoolView.prototype.trackMotion.call(view, balls);
+    balls[0].reaction = 'surprise';
+    balls[0].vx = 2;
+    track();
+    assert.equal(splashes.length, 0);
+    const wave = game.createShockwave({ ...game.createBall(ultimate ? 4096 : 128, 0, 0), ultimate });
+    game.shockwaves.push(wave);
+    game.advanceShockwaves(.05);
+    assert.equal(wave.pushed, 2);
+    track();
+    audio.context.currentTime = .2;
+    track();
+    assert.deepEqual(splashes.map(x => x[0]), ['waveHit']);
+  }
+});
+
+test('growth follows a real scale change once and skips empty or fully expanded boards', () => {
+  for (const mode of ['growing', 'empty', 'capped', 'muted']) {
+    const { audio, splashes } = recordCues();
+    const game = new PoolGame();
+    if (mode === 'empty') game.balls = [];
+    if (mode === 'capped') {
+      game.ultimateCount = 500;
+      game.radiusScale = game.ultimateRadiusTarget;
+    }
+    game.balls.unshift(game.createBall(2048, 0, 0), game.createBall(2048, 0, 0));
+    game.merge(0, 1);
+    audio.updateGrowth(game);
+    assert.equal(splashes.length, 0);
+    if (mode === 'muted') audio.setMuted(true);
+    for (let i = 0; i < 40; i++) {
+      game.advanceUltimateGrowth(1 / 60);
+      audio.updateGrowth(game);
+      if (i === 6) audio.setMuted(false);
+    }
+    assert.deepEqual(splashes.map(x => x[0]), mode === 'growing' ? ['growth'] : []);
+  }
+});
+
+test('all ten WAVs contain every selected cut', () => {
   const durations = {};
   for (const [clip, url] of Object.entries(recordings)) {
     const wav = readFileSync(url);
@@ -148,10 +286,76 @@ test('all seven WAVs contain every selected cut', () => {
     const byteRate = wav.readUInt32LE(format + 8);
     durations[clip] = wav.readUInt32LE(wav.indexOf('data') + 4) / byteRate;
   }
-  assert.equal(Object.keys(durations).length, 7);
+  assert.equal(Object.keys(durations).length, 10);
   for (const { clip, cuts } of Object.values(cues)) {
     for (const [start, end] of cuts) assert.ok(start >= 0 && end > start && end <= durations[clip]);
   }
+});
+
+test('warning waits for occupation, intensifies once and clears only after real relief', () => {
+  const { audio, splashes } = recordCues();
+  function tick(danger, dt) {
+    audio.context.currentTime += dt;
+    audio.updateVortex({ active: false, danger }, danger > 0, dt);
+  }
+  tick(.38, .08);
+  tick(0, .3);
+  assert.equal(splashes.length, 0);
+  tick(.41, .2);
+  tick(0, .08);
+  tick(.42, 4);
+  tick(.96, 1);
+  tick(.96, 30);
+  assert.deepEqual(splashes.map(x => x[0]), ['danger', 'danger']);
+  assert.ok(splashes[1][2] > splashes[0][2] && splashes[1][3] < splashes[0][3]);
+  tick(0, .2);
+  tick(0, 3);
+  assert.equal(splashes.at(-1)[0], 'relief');
+  tick(.88, 1);
+  audio.stop();
+  tick(0, 2);
+  assert.equal(splashes.at(-1)[0], 'danger');
+});
+
+test('loss follows the drain schedule and iris even with reduced motion, and never plays relief', () => {
+  for (const reduced of [false, true]) {
+    const { audio, splashes } = recordCues();
+    const entries = drainSchedule(Array.from({ length: 20 }, (_, id) => ({
+      id, value: 4, x: id / 5, z: 0, radius: .36 + id * .04,
+    })), 0);
+    audio.updateVortex({ active: false, danger: 1 }, true, .3);
+    const speed = reduced ? 3.5 : 1;
+    for (let frame = 0; frame < 200; frame++) {
+      audio.context.currentTime = frame / 60;
+      audio.updateVortex({ active: true, entries, age: Math.min(lossDuration, frame * speed / 60), reduced }, false, 1/60);
+    }
+    const slurps = splashes.filter(x => x[0] === 'slurp');
+    assert.ok(slurps.length >= 2 && slurps.length <= (reduced ? 4 : 10));
+    assert.ok(slurps[0][3] > slurps.at(-1)[3]);
+    assert.ok(slurps.every((x, i) => !i || x[1] - slurps[i - 1][1] >= .112));
+    assert.ok(Math.abs(slurps[0][1] - (entries[0].start + entries[0].duration * .8) / speed) < .017);
+    assert.deepEqual(splashes.filter(x => x[0] !== 'slurp').map(x => x[0]), ['danger', 'vortex', 'plop']);
+    assert.ok(Math.abs(splashes.at(-1)[1] - 2.60 / speed) < .017);
+    audio.playLossPanel();
+    audio.stop();
+    audio.playAgain();
+    audio.updateShooter({ id: 1 }, 0, false);
+    assert.deepEqual(splashes.slice(-2).map(x => x[0]), ['sad', 'restart']);
+  }
+});
+
+test('muting during loss prevents stale playback on return', () => {
+  const { audio, splashes } = recordCues();
+  const loss = { active: true, entries: [], age: .1 };
+  audio.updateVortex(loss, false, .1);
+  audio.setMuted(true);
+  loss.age = lossDuration;
+  audio.updateVortex(loss, false, .1);
+  audio.playLossPanel();
+  audio.playAgain();
+  audio.setMuted(false);
+  audio.updateVortex(loss, false, .1);
+  assert.deepEqual(splashes.map(x => x[0]), ['vortex']);
 });
 
 test('a targeted blob shivers silently', () => {
@@ -233,14 +437,14 @@ test('lettering cues follow visible travel and arrival, skipping a cancelled gai
   tick(5, .25);
   tick(5, .46);
   tick(5, .08);
-  assert.deepEqual(splashes.map(x => x[0]), ['flight', 'gulp', 'flight', 'gulp']);
+  assert.deepEqual(splashes.map(x => x[0]), ['flight', 'gulp', 'flight', 'gulp', 'lift', 'lift', 'lift']);
   assert.equal(splashes[0][2], .055);
   assert.ok(splashes[3][3] > splashes[1][3]);
   view.styleShown = 2;
   view.styleFlights.push(fly(3));
   tick(3, .22);
   tick(1, .49);
-  assert.equal(splashes.length, 5);
+  assert.equal(splashes.length, 8);
 });
 
 test('one natural double glug rises through five levels and falls lower for a loss', () => {
@@ -250,8 +454,13 @@ test('one natural double glug rises through five levels and falls lower for a lo
   audio.playPressure('drain', 4);
   assert.equal(cues.gulp, cues.drain);
   assert.deepEqual(cues.gulp.cuts, [[0, .419]]);
-  assert.deepEqual(splashes.map(x => x[2]), [.21, .24, .27, .30, .335, .205]);
-  assert.deepEqual(splashes.map(x => x[3]), [.87, .976, 1.095, 1.23, 1.38, .70]);
+  const glugs = splashes.filter(x => x[0] !== 'lift');
+  assert.deepEqual(glugs.map(x => x[2]), [.21, .24, .27, .30, .335, .205]);
+  assert.deepEqual(glugs.map(x => x[3]), [.87, .976, 1.095, 1.23, 1.38, .70]);
+  const lift = splashes.filter(x => x[0] === 'lift');
+  assert.deepEqual(lift.map(x => Math.round(12 * Math.log2(x[3]))), [0, 4, 9]);
+  assert.ok(lift[2][2] > lift[0][2]);
+  lift.forEach((x, i) => assert.ok(Math.abs(x[1] - glugs[4][1] - .24 - i * .11) < 1e-6));
   for (let i = 1; i < 5; i++) {
     assert.ok(splashes[i][1] > splashes[i - 1][1] + .32 / splashes[i - 1][3]);
   }
@@ -312,26 +521,32 @@ test('steam uses one sustained pair of voices, follows vent power and stops when
   };
   const steam = (steam, hot) => audio.updateSteam({ steam, hot, boiling: 1 });
   steam(0, 0);
-  assert.equal(sources.length, 0);
+  assert.equal(sources.length, 1);
+  assert.ok(audio.pipes.has('pipe')&&!audio.pipes.has('hiss'));
   steam(.2, 0);
   const pipe = audio.pipes.get('pipe').level, hiss = audio.pipes.get('hiss').level;
   const low = pipe.target, quiet = hiss.target;
   assert.ok(Math.abs(20 * Math.log10(low / .042) + 5) < .01);
-  assert.ok(Math.abs(20 * Math.log10(quiet / (.2 * .072)) + 5) < .01);
+  const softer = 10 ** (-4.5 / 20);
+  assert.ok(Math.abs(20 * Math.log10(quiet / (.2 * .072)) + 9.5) < .01);
   steam(.83, 0);
   assert.ok(hiss.target > quiet && pipe.target === low);
-  assert.ok(Math.abs(hiss.target - .105) < .001);
+  assert.ok(Math.abs(hiss.target - .105 * softer) < .001);
   assert.equal(hiss.smoothing, .020);
   assert.equal(pipe.smoothing, .035);
   const puff = hiss.target;
   steam(.83, 1);
   assert.ok(hiss.target > puff && pipe.target > low);
-  assert.ok(Math.abs(hiss.target - .16) < .001);
+  assert.ok(Math.abs(hiss.target - .16 * softer) < .001);
   assert.ok(Math.abs(20 * Math.log10(pipe.target / .086) + 5) < .01);
   steam(1.38, 1);
-  assert.ok(hiss.target > .20 && hiss.target <= .21);
+  assert.ok(hiss.target > .20 * softer && hiss.target <= .21 * softer);
   steam(.2, 0);
   assert.equal(hiss.target, quiet);
+  steam(0,0);
+  assert.equal(hiss.target,0);assert.equal(pipe.target,low);
+  assert.equal(sources.length,2);
+  steam(.83,0);assert.ok(hiss.target>0);
   assert.equal(sources.length, 2);
   assert.ok(sources.every(node => node.loop && node.loopEnd > node.loopStart));
   audio.updateSteam(null);
@@ -374,11 +589,13 @@ test('only the merge using the discharged Wild launch ID gets a suction burst', 
   assert.equal(splashes.length, before);
 });
 
-test('cancellation stops actual pressure and shortened transfer nodes, even on a quick release', () => {
+test('cancellation stops actual pressure, shortened transfer and pending reward nodes', () => {
   const audio = new MergeAudio();
   const nodes = [];
   audio.buffers.set('liquid', {});
   audio.buffers.set('pipes', {});
+  audio.buffers.set('vortex', {});
+  audio.buffers.set('rewards', {});
   audio.context = {
     currentTime: 0, state: 'running',
     createBufferSource() {
@@ -402,7 +619,7 @@ test('cancellation stops actual pressure and shortened transfer nodes, even on a
   }
   audio.context.currentTime = .02;
   audio.playPressure('cancel');
-  assert.equal(nodes.length, 6);
+  assert.equal(nodes.length, 9);
   assert.ok(nodes.every(n => n.stopAt <= .03));
   const clock = { active: true, quick: true, seen: {}, age: .22 };
   audio.updateTransfer(clock);
@@ -411,8 +628,39 @@ test('cancellation stops actual pressure and shortened transfer nodes, even on a
   audio.playLaunch(.9);
   assert.ok(nodes.at(-1).stopAt <= .09);
   audio.updateTransfer({ ...clock, age: transferTiming.end, active: false });
-  assert.equal(nodes.length, 7);
+  assert.equal(nodes.length, 10);
+  const notice = { fromLevel: 1, level: 1, tables: [] };
+  audio.queueDiscovery();
+  audio.queueReward(notice);
+  audio.updateRewards([], null);
+  const [discovery, achievement] = nodes.slice(-2);
+  notice.tables.push({});
+  audio.queueDiscovery();
+  audio.queueReward(notice);
+  audio.updateRewards([], null);
+  const board = nodes.at(-1);
+  assert.equal(nodes.length, 13);
+  assert.equal(achievement.stopAt, 0);
+  assert.equal(board.time, achievement.time);
+  assert.ok(discovery.stopAt == null && board.time - discovery.time > .45);
+  audio.context.currentTime = 1.12;
+  audio.queueDiscovery();
+  audio.updateRewards([], null);
+  assert.equal(nodes.at(-1), board, 'a sounding board reward keeps its space after the burst window');
+  for (const interrupt of [
+    () => audio.playLaunch(1),
+    () => audio.playMerges([{ value: 4, sources: [{ id: 8 }] }], 8),
+    () => audio.updateVortex({ active: true, entries: [], age: .02 }, false, .02),
+  ]) {
+    audio.playPressure('gulp', 5);
+    const lift = nodes.slice(-3);
+    assert.ok(lift.every(node => node.time > audio.context.currentTime && node.stopAt == null));
+    interrupt();
+    assert.ok(lift.every(node => node.stopAt === 0));
+  }
   audio.playReaction('nearMiss');
+  assert.equal(discovery.stopAt, audio.context.currentTime + .009);
+  assert.equal(board.stopAt, audio.context.currentTime + .009);
   audio.stop();
   assert.equal(nodes.at(-1).stopAt, 0);
   assert.equal(audio.active.size, 0);
@@ -514,6 +762,36 @@ test('release waits for first decode, unrelated failures stay silent and mute ca
     fresh.stop();
     await fresh.ready;
     assert.equal(nodes.length, 5, 'restart cancelled the pending launch');
+    const menu = new MergeAudio();
+    await menu.playMenu('open');
+    assert.equal(nodes.length, 6);
+    assert.equal(nodes.at(-1).buffer.url, recordings.details);
+    assert.equal(nodes.at(-1).startAt[1], cues.open.cuts[0][0]);
+    menu.playMenu('preview');
+    assert.ok(nodes.at(-2).stopped);
+    menu.stop();
+    menu.playMenu('switch');
+    menu.updateShooter({ id: 1 }, 0, false);
+    assert.equal(nodes.length, 8);
+    assert.equal(nodes.at(-1).startAt[1], cues.switch.cuts[0][0]);
+    const quick = new MergeAudio();
+    quick.playMenu('open');
+    await quick.playMenu('close');
+    assert.equal(nodes.length, 9);
+    assert.equal(nodes.at(-1).startAt[1], cues.close.cuts[0][0]);
+    const stopped = new MergeAudio();
+    const opening = stopped.playMenu('open');
+    stopped.setMuted(true);
+    stopped.playMenu('tap');
+    await opening;
+    assert.equal(nodes.length, 9);
+    stopped.setMuted(false);
+    const resumed = new MergeAudio();
+    const closing = resumed.playMenu('close');
+    resumed.playLaunch(.6);
+    await Promise.all([closing, resumed.ready]);
+    assert.equal(nodes.length, 10);
+    assert.equal(nodes.at(-1).buffer.url, recordings.launch);
   } finally {
     delete globalThis.window;
   }

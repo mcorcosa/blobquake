@@ -1,6 +1,6 @@
-import { maxEvolution, isEvolution } from './roster.js';
+import { maxEvolution, isEvolution, baseTierDiscoveries, parseTierDiscovery, tierDiscoveryId } from './roster.js';
 import { findSpawnPoint } from './spawn-placement.js';
-import { getArena, resolveArenaContact, boundaryAt } from './arenas.js';
+import { arenas, getArena, findArenaPoint, resolveArenaContact, boundaryAt } from './arenas.js';
 
 export const fullCharge = 5;
 export const styleMultiplier = charge => 1 + charge / fullCharge;
@@ -46,39 +46,56 @@ export const config = Object.freeze({
   ultimateProtectionAcceleration: 24,
   ultimateProtectionExitSpeed: 6,
   ultimateTipDuration: 1.05,
-  ultimateTipMaxAngle: Math.PI / 26,
-  ultimateTipAcceleration: 7.8,
+  ultimateTipMaxAngle: Math.PI / 22,
+  ultimateTipAcceleration: 8.35,
   ultimateTipSpeedCap: 3.8,
 });
 
-export function radiusFor(value, settings = config) {
+export const ultimateProgress = count => 1 - .875 ** Math.max(0, count);
+export const ultimateRadiusScale = count => 1 + .12 * ultimateProgress(count);
+const ultimateGrowthDuration = .56;
+
+export function radiusFor(value, settings = config, scale = 1) {
   const raw = settings.baseRadius * Math.cbrt(value / 2);
-  return settings.maxRadius * raw / (raw + settings.maxRadius - settings.baseRadius);
+  return settings.maxRadius * raw / (raw + settings.maxRadius - settings.baseRadius) * scale;
 }
 
 const nextBlobWeights = [24, 20, 16, 13, 10, 8, 6, 3];
 
-export function generateValue(highest, random = Math.random) {
+export function generateValue(highest, random = Math.random, ultimateCount = 0) {
   if (highest <= 2) return 2;
   const availableTiers = Math.min(nextBlobWeights.length, Math.log2(highest) - 1);
   const weights = nextBlobWeights.slice(0, availableTiers);
   const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const mix = .16 * ultimateProgress(ultimateCount);
   const draw = random();
   let cumulative = 0;
   for (let tier = 0; tier < weights.length; tier++) {
     cumulative += weights[tier];
-    if (draw < cumulative / total) return 2 ** (tier + 1);
+    if (draw < (1 - mix) * cumulative / total + mix * (tier + 1) / weights.length) return 2 ** (tier + 1);
   }
   return 2 ** weights.length;
 }
 
+export function journeyBoardName(index) {
+  const arena=arenas[index%arenas.length],cycle=Math.floor(index/arenas.length)+1;
+  const suffix=['','I','II','III','IV','V','VI','VII','VIII','IX','X'][cycle]??cycle;
+  return `${arena.name}${cycle===1?'':` ${suffix}`}`;
+}
+
 export class PoolGame {
-  constructor({ random = Math.random, settings = config, table, discovered = [], onDiscover = () => {}, onProgress } = {}) {
+  constructor({ random = Math.random, settings = config, table, discovered = [], tierDiscovered, onDiscover = () => {}, onTierDiscover = () => {}, onProgress, onJourney, automaticJourney = true } = {}) {
     this.random = random;
     this.baseSettings = settings;
-    this.settings = table ? this.settingsFor(table) : settings;
+    this.startSettings = table ? this.settingsFor(table) : settings;
+    this.settings = this.startSettings;
+    this.automaticJourney=automaticJourney;
+    this.onJourney=onJourney;
     this.discovered = new Set([2, ...discovered.filter(isEvolution)]);
+    this.tierDiscovered = tierDiscovered===undefined ? baseTierDiscoveries(discovered) : new Set([tierDiscoveryId(2,0),...[...tierDiscovered].filter(parseTierDiscovery)]);
+    for(const id of this.tierDiscovered)this.discovered.add(parseTierDiscovery(id).value);
     this.onDiscover = onDiscover;
+    this.onTierDiscover = onTierDiscover;
     this.onProgress = onProgress;
     this.reset();
   }
@@ -91,13 +108,21 @@ export class PoolGame {
   get tableId() { return this.settings.arena?.id ?? 'classic'; }
 
   setTable(id) {
-    this.settings = this.settingsFor(id);
+    this.startSettings = this.settingsFor(id);
     this.reset();
   }
 
   reset() {
+    this.settings=this.startSettings;
+    this.journey=null;
+    this.journeyIndex=arenas.findIndex(arena=>arena.id===this.tableId);
+    this.boardsReached=1;
+    this.pendingJourney=0;
+    this.boardScores=Object.fromEntries(arenas.map(arena=>[arena.id,0]));
     this.shot = null;
     this.shotCount = 0;
+    this.runBanks = 0;
+    this.runChainBonuses = 0;
     this.charge = 0;
     this.balls = [];
     this.mergeEvents = [];
@@ -106,9 +131,13 @@ export class PoolGame {
     this.ultimateProtectionHitIds = new Set();
     this.ultimateTip = null;
     this.ultimateTipPending = false;
+    this.ultimateCount = 0;
+    this.radiusScale = 1;
+    this.ultimateGrowth = null;
     this.score = 0;
     this.highest = 2;
     this.nextValue = 2;
+    this.secondNextValue = 2;
     this.nextId = 0;
     this.settledFor = 0;
     this.currentId = null;
@@ -120,15 +149,31 @@ export class PoolGame {
     this.spawnNext();
   }
 
+  get ultimateRadiusTarget() { return ultimateRadiusScale(this.ultimateCount); }
+  get evolutionPressure() { return Math.max(0, Math.min(1, (this.radiusScale - 1) / .12)); }
+  radiusFor(value) { return radiusFor(value, this.settings, this.radiusScale); }
+
   createBall(value, x, z, vx = 0, vz = 0) {
-    return { id: ++this.nextId, value, radius: radiusFor(value, this.settings), x, z, vx, vz, reaction: null, reactionFor: 0 };
+    return { id: ++this.nextId, value, radius: this.radiusFor(value), x, z, vx, vz, reaction: null, reactionFor: 0 };
   }
 
-  discover(value) {
-    if (!isEvolution(value) || this.discovered.has(value)) return;
-    this.discovered.add(value);
-    this.onDiscover(this.discovered);
-    this.onProgress?.({type:'discovery',count:this.discovered.size});
+  discover(value) { this.discoverTierValues([value]); }
+
+  discoverTierValues(values,stage=this.ultimateCount,afterUltimate=false) {
+    const fresh=[];
+    for(const value of values) {
+      if(!isEvolution(value))continue;
+      const id=tierDiscoveryId(value,stage);
+      if(this.tierDiscovered.has(id))continue;
+      this.tierDiscovered.add(id);fresh.push({value,stage});
+    }
+    if(fresh.length)this.onTierDiscover(this.tierDiscovered,fresh,afterUltimate);
+    for(const value of values) {
+      if(!isEvolution(value)||this.discovered.has(value))continue;
+      this.discovered.add(value);
+      this.onDiscover(this.discovered);
+      this.onProgress?.({type:'discovery',count:this.discovered.size});
+    }
   }
 
   react(ball, reaction, duration) {
@@ -152,7 +197,7 @@ export class PoolGame {
   // A launch preview is not a ball: it has no ID, collision or discovery.
   get canFlow() {
     return this.phase === 'moving' && this.hasAdvancedSinceLaunch && !this.wildBall && !this.shot?.ultimate &&
-      !this.ultimateProtectionFor && !this.ultimateTipPending && !this.ultimateTip &&
+      !this.ultimateProtectionFor && !this.ultimateTipPending && !this.ultimateTip && !this.ultimateGrowth &&
       !this.shockwaves.some(wave => wave.ultimate);
   }
 
@@ -161,7 +206,7 @@ export class PoolGame {
     if (!this.canFlow) return null;
     const position = this.findSpawnPosition();
     if (!position) return null;
-    return { ...position, value: this.nextValue, radius: radiusFor(this.nextValue, this.settings),
+    return { ...position, value: this.nextValue, radius: this.radiusFor(this.nextValue),
       vx: 0, vz: 0, ghost: true };
   }
 
@@ -175,7 +220,7 @@ export class PoolGame {
   }
 
   findSpawnPosition(value = this.nextValue) {
-    return findSpawnPoint(this.settings, radiusFor(value, this.settings), this.balls);
+    return findSpawnPoint(this.settings, this.radiusFor(value), this.balls);
   }
 
   isNearSpawnZone(ball) {
@@ -199,34 +244,87 @@ export class PoolGame {
     }
   }
 
-  consumeNext(position) {
-    const ball = this.createBall(this.nextValue, position.x, position.z);
+  swapNext() {
+    if(this.phase==='gameover'||this.phase==='transition')return false;
+    [this.nextValue,this.secondNextValue]=[this.secondNextValue,this.nextValue];
+    return true;
+  }
+
+  consumeNext(position, second=false) {
+    const value=second?this.secondNextValue:this.nextValue;
+    const ball=this.createBall(value,position.x,position.z);
     this.balls.push(ball);
     this.discover(ball.value);
-    this.nextValue = generateValue(this.highest, this.random);
+    if(!second)this.nextValue=this.secondNextValue;
+    this.secondNextValue=generateValue(this.highest,this.random,this.ultimateCount);
     return ball;
   }
 
   spawnNext() {
-    const position = this.findSpawnPosition();
-    this.finishShot(position);
-    this.ultimateProtectionFor = 0;
-    this.ultimateProtectionHitIds.clear();
-    this.ultimateTip = null;
-    this.ultimateTipPending = false;
-    this.launchId = null;
-    this.launchLeftZone = false;
-    if (!position) {
-      this.phase = 'gameover';
-      this.currentId = null;
-      return false;
+    let position=this.findSpawnPosition(),second=false;
+    if(!position&&this.secondNextValue!==this.nextValue) {
+      position=this.findSpawnPosition(this.secondNextValue);second=!!position;
     }
+    this.finishShot(position);
+    this.ultimateProtectionFor=0;
+    this.ultimateProtectionHitIds.clear();
+    this.ultimateTip=null;
+    this.ultimateTipPending=false;
+    this.launchId=null;
+    this.launchLeftZone=false;
+    if(!position){this.phase='gameover';this.currentId=null;return false;}
+    const ball=this.consumeNext(position,second);
+    this.currentId=ball.id;this.phase='ready';this.reportBoard();return true;
+  }
 
-    const ball = this.consumeNext(position);
-    this.currentId = ball.id;
-    this.phase = 'ready';
+  get boardName() { return journeyBoardName(this.journeyIndex); }
+
+  beginJourney() {
+    const nextIndex=this.journeyIndex+this.pendingJourney;
+    const arena=arenas[nextIndex%arenas.length],settings=this.settingsFor(arena.id);
+    const heroes=[...this.balls].sort((a,b)=>b.value-a.value||a.id-b.id).slice(0,3);
+    const blocked={x:0,z:settings.spawnZ,radius:settings.spawnZoneRadius+.45};
+    const patterns=[[[0,-3.8],[-1.65,-1.7],[1.65,-1.7]],
+      [[-1.45,-4.9],[1.45,-4.9],[0,-1.1]],[[0,-5],[0,-2],[0,1]],
+      [[-1.45,-4.5],[1.45,-2.5],[-1.45,.3]]];
+    let carry=null;
+    for(const gap of [.24,.12,.04,.012]) {
+      for(const targets of patterns) {
+        const placed=[],candidate=[];
+        for(const [index,ball] of heroes.entries()) {
+          const [x,z]=targets[index],zone={x,z,r:4};
+          const occupied=[blocked,...placed];
+          const position=findArenaPoint(arena,ball.radius,zone,occupied,gap)??findArenaPoint(arena,ball.radius,{...zone,r:20},occupied,gap);
+          if(!position)break;
+          placed.push({...position,radius:ball.radius});
+          candidate.push({id:ball.id,ball,from:{x:ball.x,z:ball.z},to:position});
+        }
+        if(candidate.length===heroes.length){carry=candidate;break;}
+      }
+      if(carry)break;
+    }
+    if(!carry)throw new Error(`No legal carry plan for ${arena.id}`);
+    this.finishShot(this.findSpawnPosition()??this.findSpawnPosition(this.secondNextValue));
+    this.journey={arena,settings,nextIndex,name:journeyBoardName(nextIndex),boardsReached:this.boardsReached+this.pendingJourney,carry};
+    this.phase='transition';this.currentId=null;this.pendingJourney=0;
+    if(!this.onJourney?.(this.journey)){this.commitJourney();this.finishJourney();}
+  }
+
+  commitJourney() {
+    const journey=this.journey;
+    if(!journey||journey.committed)return false;
+    journey.committed=true;this.settings=journey.settings;this.journeyIndex=journey.nextIndex;this.boardsReached=journey.boardsReached;
+    this.ultimateProtectionFor=0;this.ultimateProtectionHitIds.clear();this.ultimateTip=null;this.ultimateTipPending=false;
+    this.launchId=null;this.launchLeftZone=false;this.settledFor=0;this.shockwaves=[];
+    this.balls=journey.carry.map(({ball,to})=>{Object.assign(ball,to,{vx:0,vz:0,reaction:null,reactionFor:0});return ball;});
+    this.onProgress?.({type:'journey',table:this.tableId});
     this.reportBoard();
     return true;
+  }
+
+  finishJourney() {
+    if(!this.journey?.committed)return false;
+    this.journey=null;return this.spawnNext();
   }
 
   shoot(dx, dz, power) {
@@ -271,6 +369,10 @@ export class PoolGame {
     if (this.phase !== 'moving') return;
     this.hasAdvancedSinceLaunch = true;
 
+    // Grow inside the existing Ultimate wave window, before the usual wall
+    // and pair-contact passes. A second Ultimate retargets from the actual size.
+    this.advanceUltimateGrowth(dt);
+
     for (const ball of this.balls) {
       this.releaseBounceContacts(ball);
       ball.x += ball.vx * dt;
@@ -301,7 +403,7 @@ export class PoolGame {
       this.launchLeftZone = !launched || !this.isNearSpawnZone(launched);
     }
 
-    const moving = this.shockwaves.length > 0 || this.ultimateTip !== null ||
+    const moving = this.shockwaves.length > 0 || this.ultimateTip !== null || this.ultimateGrowth !== null ||
       this.balls.some(ball => ball.vx !== 0 || ball.vz !== 0);
     this.settledFor = moving ? 0 : this.settledFor + dt;
     if (this.settledFor >= settleTime) {
@@ -311,7 +413,8 @@ export class PoolGame {
         this.ultimateTipPending = false;
         this.ultimateTip = { age: 0 };
         this.settledFor = 0;
-      } else this.spawnNext();
+      } else if(this.automaticJourney&&this.pendingJourney>0)this.beginJourney();
+      else this.spawnNext();
     }
   }
 
@@ -415,7 +518,13 @@ export class PoolGame {
       this.balls.splice(j, 1);
       this.balls.splice(i, 1);
       this.highest = maxEvolution;
+      // The consumed pair existed at the previous stage. Only actual survivors
+      // inherit this Ultimate's newly unlocked stage.
       this.discover(maxEvolution);
+      this.ultimateCount++;
+      if(this.automaticJourney)this.pendingJourney++;
+      this.ultimateGrowth = { from: this.radiusScale, age: 0 };
+      this.discoverTierValues(this.balls.map(ball=>ball.value),this.ultimateCount,true);
       if (this.shot) this.shot.ultimate = true;
       this.settledFor = 0;
       this.ultimateProtectionFor = this.settings.ultimateProtectionDuration;
@@ -513,9 +622,12 @@ export class PoolGame {
     // The meter can move mid-shot. Every award still uses launch pressure.
     event.award = Math.round(event.value * styleMultiplier(this.shot?.charge ?? 0));
     this.score += event.award;
+    this.boardScores[this.tableId]+=event.award;
     if (this.shot) {
       this.shot.merges++;
       const bankMerge = this.shot.banked && (a.id === this.launchId || b.id === this.launchId);
+      if (bankMerge) this.runBanks++;
+      if (this.shot.merges > 1) this.runChainBonuses++;
       if (this.shot.charge < fullCharge && (this.shot.merges > 1 || bankMerge)) {
         const previous = this.charge;
         this.charge = Math.min(fullCharge, this.charge + 1);
@@ -532,7 +644,7 @@ export class PoolGame {
       if (!ta.merged&&!tb.merged) shot.independent++;
       if(event.shockwave) shot.waves++;
       const panicWave=!!event.shockwave && (threatenedBefore||this.spawnWarning) && Math.hypot(event.x,event.z-this.settings.spawnZ)<=this.settings.spawnZoneRadius;
-      this.onProgress({type:'merge',...combined,value:event.value,award:event.award,score:this.score,ultimate:!!event.ultimate,
+      this.onProgress({type:'merge',...combined,value:event.value,award:event.award,score:this.score,boardScore:this.boardScores[this.tableId],ultimate:!!event.ultimate,
         wave:!!event.shockwave,power:shot.power,z:event.z,panicWave,shotMerges:shot.merges,shotWaves:shot.waves,independentPairs:shot.independent});
       shot.traces.delete(a.id); shot.traces.delete(b.id);
       if(result) {
@@ -569,6 +681,19 @@ export class PoolGame {
       hitIds: new Set([ball.id]),
       pushed: 0,
     };
+  }
+
+  advanceUltimateGrowth(dt) {
+    if (!this.ultimateGrowth) return;
+    const growth = this.ultimateGrowth;
+    growth.age = Math.min(ultimateGrowthDuration, growth.age + dt);
+    const t = growth.age / ultimateGrowthDuration;
+    const eased = t * t * (3 - 2 * t);
+    const next = growth.from + (this.ultimateRadiusTarget - growth.from) * eased;
+    const factor = next / this.radiusScale;
+    for (const ball of this.balls) ball.radius *= factor;
+    this.radiusScale = next;
+    if (t >= 1) this.ultimateGrowth = null;
   }
 
   advanceShockwaves(dt) {

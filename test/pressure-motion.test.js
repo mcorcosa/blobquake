@@ -66,3 +66,23 @@ test('a miss drains slowly with no burst or recoil, even from full', () => {
   assert.equal(draining.recoil, 0);
   assert.equal(sample(4, 3).fill, .85);
 });
+
+test('isolated vent cadence sleeps 5.5 or 4 seconds between short puffs; transitions keep their own puffs',()=>{
+  for(const [charge,interval] of [[4,5.5],[5,4]]) {
+    const sample=createPressureMotion(),starts=[];let active=false,quiet=0,peak=0;
+    for(let i=0;i<32*120;i++){
+      const s=sample(charge,i/120);if(i<240)continue;
+      if(s.steamPower>.001&&!active)starts.push(i/120);
+      active=s.steamPower>.001;
+      if(!active)quiet++;peak=Math.max(peak,s.steamPower);
+    }
+    assert.ok(starts.length>=4&&starts.length<=8);
+    for(let i=1;i<starts.length;i++)assert.ok(Math.abs(starts[i]-starts[i-1]-interval)<.03);
+    assert.ok(quiet/120>24);assert.ok(peak>.9&&peak<1.2);
+  }
+  const sample=createPressureMotion();sample(4,0);sample(4,1);sample(5,2);
+  assert.ok(sample(5,2.48).steamPower>1.25);
+  assert.equal(sample(5,3).steamPower,0);
+  sample(2,3.2);assert.ok(sample(2,3.475).steamPower>1);assert.equal(sample(2,4).steamPower,0);
+  sample(5,5);assert.equal(sample(5,5.48,false).steamPower,0);
+});

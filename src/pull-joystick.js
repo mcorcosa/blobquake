@@ -62,6 +62,7 @@ export function createPullJoystick() {
   const stem = svg.querySelector('.pull-joystick-stem');
   const thumb = svg.querySelector('.pull-joystick-thumb');
   const arc = svg.querySelector('.pull-joystick-arc');
+  let fade = null;
   const update = pull => {
     const x = pull.unitX * pull.reach * 100, y = pull.unitY * pull.reach * 100;
     stem.setAttribute('x2', x);
@@ -78,8 +79,16 @@ export function createPullJoystick() {
       svg.style.width = svg.style.height = `${radius * 2.4}px`;
       update(measurePull(center, center.x, center.y, radius));
       svg.removeAttribute('hidden');
+      // One timeline per press. Steering only updates the inner graphics;
+      // explicit cancellation also makes rapid release/re-press start at zero.
+      fade?.cancel();
+      fade = svg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 650, easing: 'linear', fill: 'both' });
     },
     update,
-    hide() { svg.setAttribute('hidden', ''); },
+    hide() {
+      svg.setAttribute('hidden', '');
+      fade?.cancel();
+      fade = null;
+    },
   };
 }

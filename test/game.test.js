@@ -125,7 +125,8 @@ test('newly enlarged collision chains merge immediately and score each intermedi
   assert.equal(game.nextValue, expectedNext, 'preview does not change during a shot');
   settle(game);
   assert.equal(game.currentBall.value, expectedNext);
-  assert.equal(game.nextValue, 4, 'new preview can use newly available lower tiers');
+  assert.equal(game.nextValue, 2, 'the second locked preview moves into first');
+  assert.equal(game.secondNextValue, 4, 'new draw can use newly available lower tiers');
 });
 
 test('generation only selects unlocked weighted tiers smaller than the largest, except startup 2', () => {
@@ -173,13 +174,14 @@ test('the three final tiers are formed by merges and never appear in the generat
     assert.ok(game.balls.some(ball => ball.value === predecessor * 2));
     assert.ok(game.discovered.has(predecessor * 2));
     settle(game);
-    assert.equal(game.nextValue, 256);
+    assert.equal(game.secondNextValue, 256);
   }
   seedMerge(game, 2048);
   game.step();
   assert.ok(game.mergeEvents.at(-1).ultimate);
   settle(game);
   assert.equal(game.nextValue, 256);
+  assert.equal(game.secondNextValue, 256);
 });
 
 test('side and end cushions rebound with reduced speed and keep balls enclosed', () => {
@@ -224,6 +226,7 @@ test('spawn uses the actual upcoming footprint and blocked spawn triggers game o
   const game = new PoolGame();
   game.highest = 16;
   game.nextValue = 8;
+  game.secondNextValue = 8;
   game.balls = [game.createBall(2048, 0, config.spawnZ)];
   game.currentId = null;
   game.phase = 'moving';

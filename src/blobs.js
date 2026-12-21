@@ -354,13 +354,13 @@ function bodyMaterial(value, reaction = 'idle') {
 
 // Driven by the current rendered radius, so the light grows with the gel
 // during the merge animation as well as across the eleven physical tiers.
-export function blobLighting(radius) {
+export function blobLighting(radius, pressure = 0) {
   const size=THREE.MathUtils.clamp((radius-.36)/.78,0,1);
   return {
-    bodyEmission:.33+.38*size,
-    gelGlow:.16+.54*size,
-    floorOpacity:.30+.55*size,
-    floorDiameter:radius*(3.25+1.05*size),
+    bodyEmission:.33+.38*size+.14*pressure,
+    gelGlow:.16+.54*size+.36*pressure,
+    floorOpacity:Math.min(.94,.30+.55*size+.16*pressure),
+    floorDiameter:radius*(3.25+1.05*size)*(1+.08*pressure),
   };
 }
 
@@ -379,6 +379,9 @@ function sheenMaterial(value, reaction = 'idle') {
         ghostAlpha: { value: 1 },
         wildGel: { value: 0 },
         wildTime: { value: 0 },
+        evolutionPressure: { value: 0 },
+        evolutionTime: { value: 0 },
+        evolutionSeed: { value: 0 },
       },
       vertexShader: faceMorphVertexShader + gelVertexShader + `
         varying vec3 surfaceNormal;
@@ -403,6 +406,9 @@ function sheenMaterial(value, reaction = 'idle') {
         uniform float gelGlow;
         uniform float wildGel;
         uniform float wildTime;
+        uniform float evolutionPressure;
+        uniform float evolutionTime;
+        uniform float evolutionSeed;
         varying vec3 surfaceNormal;
         varying vec3 eyeDirection;
         varying vec2 skinUV;
@@ -456,6 +462,19 @@ function sheenMaterial(value, reaction = 'idle') {
             jewel += tint * gelGlow * (.055 + rim * .10 + lower * .09);
           } else {
             jewel += coreTint * gelGlow * (.18 + rim * .22 + lower * .21);
+          }
+          if (evolutionPressure > .00001 && wildGel < .5) {
+            // An absorbed Ultimate leaves softly flowing, body-local gel
+            // currents in the existing pigment, without Wild's rainbow.
+            vec3 p = normalize(localGel);
+            float flow = p.y + .32*p.x*p.z + .17*sin(p.x*3.3+p.z*2.6+evolutionTime*.44);
+            float phase = 9.2*flow + p.x*1.7 - evolutionTime*.72 + evolutionSeed;
+            float veil = smoothstep(.42,.94,.5+.5*cos(phase));
+            float depth = smoothstep(.25,.87,.5+.5*cos(phase+.95));
+            float strength = sqrt(evolutionPressure) * (finishKind == 2.0 || finishKind == 3.0 ? .64 : 1.0);
+            jewel *= 1.0 - .32*strength*(1.0-depth);
+            jewel = mix(jewel,tint,.23*strength*veil*(.68+.32*rim));
+            jewel += coreTint*.075*strength*depth;
           }
           if (wildGel > .5) {
             // A luminous flowing spectrum in body-local space, using the same

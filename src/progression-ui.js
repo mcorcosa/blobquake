@@ -112,7 +112,8 @@ function col(...children) {const node=element('div','progress-col');node.append(
 function head(title,detail) {return line(element('h3','progress-section-title',title),element('small','progress-sub',detail));}
 
 export class ProgressionUI {
-  constructor(progression,{onOpen,onSwitch,hasActiveRun}) {
+  constructor(progression,{onOpen,onSwitch,hasActiveRun,onMenu=()=>{}}) {
+    this.onMenu=onMenu;
     this.progression=progression;this.onOpen=onOpen;this.onSwitch=onSwitch;this.hasActiveRun=hasActiveRun;
     this.dialog=document.querySelector('#progress-dialog');this.content=document.querySelector('#progress-content');
     this.header=this.dialog.querySelector('.progress-header');this.title=document.querySelector('#progress-title');
@@ -123,13 +124,16 @@ export class ProgressionUI {
     this.xp=document.querySelector('#player-xp');this.fill=document.querySelector('#level-fill');this.table=document.querySelector('#current-table');
     this.boardsButton=document.querySelector('#tables-toggle');this.boardBadge=document.querySelector('#new-board-count');
     this.bookButton=document.querySelector('#achievements-toggle');
-    this.closeButton.addEventListener('click',()=>this.dialog.close());
-    this.backButton.addEventListener('click',()=>{this.returnToBoard=false;this.unlockTarget=null;this.showTables();});
+    this.closeButton.addEventListener('click',()=>this.close());
+    this.backButton.addEventListener('click',()=>{this.onMenu('tap');this.returnToBoard=false;this.unlockTarget=null;this.showTables();});
     this.bookButton.addEventListener('click',()=>this.open('book'));
     this.boardsButton.addEventListener('click',()=>this.open('tables'));
-    this.dialog.addEventListener('cancel',event=>{if(this.confirmation){event.preventDefault();this.cancelConfirmation();}});
+    this.dialog.addEventListener('cancel',event=>{
+      if(this.confirmation){event.preventDefault();this.cancelConfirmation();}
+      else this.onMenu('close');
+    });
     this.dialog.addEventListener('close',()=>{this.cancelConfirmation(false);this.returnToBoard=false;this.unlockTarget=null;this.boardsButton.classList.remove('board-active');});
-    this.dialog.addEventListener('click',event=>{if(event.target===this.dialog&&!this.confirmation)this.dialog.close();});
+    this.dialog.addEventListener('click',event=>{if(event.target===this.dialog&&!this.confirmation)this.close();});
     window.addEventListener('resize',()=>{if(this.dialog.open)this.layout();});
     this.previewId=progression.selectedTable;this.previewWasNew=false;this.filter='highlights';this.bookBoard=progression.selectedTable;
     this.sync();
@@ -138,7 +142,7 @@ export class ProgressionUI {
     const p=this.progression,level=p.level,xp=p.xp,next=p.nextLevel,previous=levelThresholds[level-1];
     this.level.textContent=`LV ${level}`;this.xp.textContent=next===null?`${fmt(xp)} XP · MAX`:`${fmt(xp)} / ${fmt(next)} XP`;
     this.fill.style.width=`${next===null?100:(xp-previous)/(next-previous)*100}%`;
-    this.table.textContent=getArena(p.selectedTable).name;
+    this.table.textContent=getArena(p.run.table).name;
     this.bookButton.setAttribute('aria-label',`Open achievements. Level ${level}, ${next===null?`${xp} XP, maximum level`:`${xp} of ${next} XP`}.`);
     const count=p.unseenBoards.size,nextArena=nextBoard(p);
     this.boardBadge.hidden=count===0;this.boardBadge.textContent=String(count);
@@ -167,13 +171,17 @@ export class ProgressionUI {
   }
   open(mode) {
     this.onOpen();this.returnToBoard=false;this.unlockTarget=null;
-    if(mode==='book') {this.bookBoard=this.progression.selectedTable;this.filter='highlights';this.showBook();}
+    if(mode==='book') {this.bookBoard=this.progression.run.table;this.filter='highlights';this.showBook();}
     else {
       if(this.notice.classList.contains('board-unlock')) this.beginShot();
       const fresh=arenas.find(a=>this.progression.unseenBoards.has(a.id));
-      this.setPreview(fresh?.id??this.progression.selectedTable);this.showTables();
+      this.setPreview(fresh?.id??this.progression.run.table);this.showTables();
     }
     if(!this.dialog.open)this.dialog.showModal();this.layout();
+  }
+  close() {
+    this.onMenu('close');
+    this.dialog.close();
   }
   setPreview(id) {
     this.previewId=id;this.previewWasNew=this.progression.previewBoard(id);this.sync();
@@ -187,26 +195,28 @@ export class ProgressionUI {
   }
   showTables() {
     this.configureScreen('tables','Boards');
-    const p=this.progression,arena=getArena(this.previewId),unlocked=p.isUnlocked(arena.id),active=p.selectedTable===arena.id,
+    const p=this.progression,arena=getArena(this.previewId),unlocked=p.isUnlocked(arena.id),active=p.run.table===arena.id,
       best=p.tableScores[arena.id],goals=byBoard(arena),nextGoal=goals.find(a=>!p.earned.has(a.id));
     const scroll=element('div','progress-scroll');
-    const hero=element('article',`progress-hero${this.previewWasNew?' freshly-unlocked':''}${unlocked?'':' locked-preview'}`);
+    const hero=element('article',`progress-hero${this.previewWasNew?' freshly-unlocked':''}${unlocked||active?'':' locked-preview'}`);
     const eyebrow=element('div','progress-eyebrow');
-    eyebrow.append(...(!unlocked?[icon('lock',14),`Level ${arena.level}`]:active?[icon('check',15),'Playing']:this.previewWasNew?[icon('star',15),'New']:['Available']));
-    const action=button(unlocked?(active?'Resume run':`Play ${arena.name}`):'How to unlock','progress-primary',()=>{
-      if(!unlocked)this.openBoardGoals(true);else if(active)this.dialog.close();else this.choose(arena);
+    eyebrow.append(...(active?[icon('check',15),unlocked?'Playing':`Playing · Start Lv ${arena.level}`]:!unlocked?[icon('lock',14),`Level ${arena.level}`]:this.previewWasNew?[icon('star',15),'New']:['Available']));
+    const action=button(active?'Resume run':unlocked?`Play ${arena.name}`:'How to unlock','progress-primary',()=>{
+      if(active)this.close();else if(!unlocked)this.openBoardGoals(true);else this.choose(arena);
     });action.append(icon('right',16));
     const record=`Best ${fmt(best)}`;
     const tactic=element('span','progress-tactic');tactic.append(icon(tactics[arena.id][0],18),tactics[arena.id][1]);
-    const heroInfo=col(eyebrow,element('h2',null,arena.name),tactic,element('div','progress-hero-record',unlocked?record:`${fmt(xpToBoard(p,arena))} XP left`));
+    const heroInfo=col(eyebrow,element('h2',null,arena.name),tactic,element('div','progress-hero-record',unlocked||active?record:`${fmt(xpToBoard(p,arena))} XP left`));
     if(!unlocked&&best)heroInfo.append(element('p','progress-sub',record));
     heroInfo.append(action);hero.append(tablePreview(arena,true),heroInfo);scroll.append(hero);
     scroll.append(head('Collection',`${arenas.filter(a=>p.isUnlocked(a.id)).length}/${arenas.length} unlocked`));
     const grid=element('div','progress-board-grid');
     for(const a of arenas) {
-      const available=p.isUnlocked(a.id),playing=a.id===p.selectedTable,selected=a.id===arena.id,unseen=p.unseenBoards.has(a.id);
-      const tile=button('',`progress-board-tile${playing?' current':''}${selected?' previewed':''}${available?'':' locked'}${unseen?' fresh':''}`,()=>{
-        if(this.previewId===a.id)return;this.setPreview(a.id);this.showTables();this.content.querySelector(`[data-board="${a.id}"]`)?.focus({preventScroll:true});
+      const available=p.isUnlocked(a.id),playing=a.id===p.run.table,selected=a.id===arena.id,unseen=p.unseenBoards.has(a.id);
+      const tile=button('',`progress-board-tile${playing?' current':''}${selected?' previewed':''}${available||playing?'':' locked'}${unseen?' fresh':''}`,()=>{
+        if(this.previewId===a.id)return;
+        this.setPreview(a.id);this.onMenu('preview');
+        this.showTables();this.content.querySelector(`[data-board="${a.id}"]`)?.focus({preventScroll:true});
       });
       tile.dataset.board=a.id;tile.setAttribute('aria-pressed',String(selected));
       tile.setAttribute('aria-label',`${a.name}, ${playing?'playing':!available?`locked until level ${a.level}`:unseen?'new board':'available'}, ${selected?'previewed':'preview'}`);
@@ -219,8 +229,9 @@ export class ProgressionUI {
     scroll.append(goalsLink);this.content.append(scroll);
   }
   openBoardGoals(howToUnlock=false) {
+    this.onMenu('tap');
     this.returnToBoard=true;this.unlockTarget=howToUnlock?this.previewId:null;
-    this.bookBoard=howToUnlock?this.progression.selectedTable:this.previewId;
+    this.bookBoard=howToUnlock?this.progression.run.table:this.previewId;
     this.filter='highlights';this.showBook();
   }
   levelSummary() {
@@ -274,7 +285,7 @@ export class ProgressionUI {
     const level=this.levelSummary();this.content.append(level);
     const filters=element('div','progress-filters');
     for(const [id,label] of [['highlights','Highlights'],['all','All'],['earned','Earned']]) {
-      const item=button(label,id===this.filter?'on':'',()=>{this.filter=id;this.showBook();this.content.querySelector(`[data-filter="${id}"]`)?.focus();});
+      const item=button(label,id===this.filter?'on':'',()=>{this.onMenu('tap');this.filter=id;this.showBook();this.content.querySelector(`[data-filter="${id}"]`)?.focus();});
       item.dataset.filter=id;item.setAttribute('aria-pressed',String(id===this.filter));filters.append(item);
     }
     this.content.append(filters);
@@ -311,8 +322,9 @@ export class ProgressionUI {
   }
   choose(arena) {
     if(!this.progression.isUnlocked(arena.id))return;
-    if(arena.id===this.progression.selectedTable){this.dialog.close();return;}
+    if(arena.id===this.progression.run.table){this.close();return;}
     if(!this.hasActiveRun()){this.switchTo(arena);return;}
+    this.onMenu('tap');
     const overlay=element('div','progress-confirm-overlay'),panel=element('section','progress-confirm');
     panel.setAttribute('role','alertdialog');panel.setAttribute('aria-labelledby','switch-heading');
     const title=element('h2',null,`Switch to ${arena.name}?`);title.id='switch-heading';
@@ -323,6 +335,7 @@ export class ProgressionUI {
   }
   cancelConfirmation(focus=true) {
     if(!this.confirmation)return;
+    if(focus)this.onMenu('tap');
     this.confirmation.remove();this.confirmation=null;this.header.inert=false;this.content.inert=false;
     if(focus)this.content.querySelector('.progress-primary')?.focus();
   }

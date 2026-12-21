@@ -1,33 +1,50 @@
 import { PoolGame, config, fullCharge, styleMultiplier } from './game.js';
 import { PoolView } from './presentation.js';
 import { MergeAudio } from './audio.js';
-import { roster, evolution, loadDiscoveries, saveDiscoveries } from './roster.js';
+import { roster, evolution, loadDiscoveries, saveDiscoveries, loadTierDiscoveries, saveTierDiscoveries } from './roster.js';
 import { drawBlobIcon } from './blobs.js';
 import { PlayerProgression } from './progression.js';
 import { ProgressionUI } from './progression-ui.js';
 import { getArena } from './arenas.js';
 import { nextPortraitSize, trackerWeight } from './hud-size.js';
 import { createScoreOdometer } from './score-reels.js';
+import { renderRunReport } from './run-report.js';
+import { createDiscoveryReveal } from './discovery-reveal.js';
 import { createPullJoystick, joystickRadius, measurePull, shotFromPull, pullColor } from './pull-joystick.js';
 
 let storage;
 try { storage = window.localStorage; } catch {}
 let progressionUi;
-const progression = new PlayerProgression(storage, reward=>progressionUi?.reward(reward));
+let discoveryReveal;
+const legacyDiscoveries=loadDiscoveries(storage);
+const tierDiscoveries=loadTierDiscoveries(storage,legacyDiscoveries);
+saveTierDiscoveries(storage,tierDiscoveries);
+const progression = new PlayerProgression(storage, reward => {
+  progressionUi?.reward(reward);
+  if (progressionUi && game.shotCount) audio.queueReward(progressionUi.noticeBatch);
+});
 const game = new PoolGame({
   table:progression.selectedTable,
-  discovered: loadDiscoveries(storage),
-  onDiscover: discoveries => saveDiscoveries(storage, discoveries),
+  discovered: legacyDiscoveries,
+  tierDiscovered: tierDiscoveries,
+  onDiscover: discoveries => saveDiscoveries(storage,discoveries),
+  onTierDiscover: (discoveries,entries,afterUltimate) => {
+    saveTierDiscoveries(storage,discoveries);
+    discoveryReveal?.enqueue(entries,afterUltimate);
+  },
   onProgress:event=>progression.record(event),
 });
 const score = document.querySelector('#score');
 const odometer = createScoreOdometer(document.querySelector('#score-reels'));
 const nextBall = document.querySelector('#next-ball');
+const secondNextBall=document.querySelector('#second-next-ball');
+const swapButton=document.querySelector('#swap-next');
+const journeyBanner=document.querySelector('#journey-banner');
+let journeyAnimation=null;
 const tracker = document.querySelector('#tracker');
 const status = document.querySelector('#status');
 const powerFill = document.querySelector('#power-fill');
 const gameOver = document.querySelector('#game-over');
-const finalScore = document.querySelector('#final-score');
 const restart = document.querySelector('#restart');
 const soundToggle = document.querySelector('#sound-toggle');
 const host = document.querySelector('#canvas-host');
@@ -38,17 +55,26 @@ const audio = new MergeAudio();
 view.onPressure = (kind, charge) => audio.playPressure(kind, charge);
 view.onSteam = state => audio.updateSteam(state);
 view.onReaction = kind => audio.playReaction(kind);
+view.onWaveHit = strength => audio.playWaveHit(strength);
 const trackerCells = roster.map(entry => {
   const cell = document.createElement('div');
   cell.className = 'tracker-cell';
   cell.style.setProperty('--tier-weight',trackerWeight(entry.value));
+  cell.style.setProperty('--discovery-color',entry.color);
+  cell.style.setProperty('--discovery-light',entry.light);
   const canvas = document.createElement('canvas');
   canvas.setAttribute('role', 'img');
-  cell.append(canvas);
+  const burst=document.createElement('span');burst.className='discovery-burst';burst.setAttribute('aria-hidden','true');
+  const mark=document.createElement('span');mark.className='discovery-mark';mark.setAttribute('aria-hidden','true');
+  cell.append(canvas,burst,mark);
   tracker.append(cell);
-  return { entry, cell, canvas };
+  return { entry, cell, canvas, mark };
 });
 
+const discoveryLive=document.createElement('span');
+discoveryLive.className='visually-hidden';discoveryLive.setAttribute('role','status');discoveryLive.setAttribute('aria-live','polite');
+tracker.after(discoveryLive);
+discoveryReveal=createDiscoveryReveal(trackerCells,discoveryLive,()=>{if(game.shotCount)audio.queueDiscovery();});
 let drag = null;
 let aim = null;
 let lastPhase;
@@ -57,22 +83,27 @@ let lastSpawnWarning;
 let lastStyleMessage;
 let lastScore;
 let lastNext;
+let lastSecond;
+let lastNextScale;
 let lastDiscoveryCount = -1;
 let mergeChain = 0;
 progressionUi = new ProgressionUI(progression,{
-  onOpen:()=>{clearDrag();audio.stop();},
+  onOpen:()=>{clearDrag();audio.stop();audio.playMenu('open');},
+  onMenu:kind=>audio.playMenu(kind),
   hasActiveRun:()=>game.phase!=='gameover'&&(game.shotCount>0||game.score>0||game.balls.length>1),
   onSwitch:arena=>{
+    clearJourneyVisual();
     clearDrag();audio.stop();view.clear();mergeChain=0;
     progressionUi.beginShot();
-    game.setTable(arena.id);view.setTable(arena);syncHud();
+    discoveryReveal.clear();game.setTable(arena.id);view.setTable(arena);syncHud();
+    audio.playMenu('switch');
   },
 });
 progression.record({type:'discovery',count:game.discovered.size});
 
 function styleMessage() {
   const { shot, charge } = game;
-  if (game.phase === 'gameover') return '';
+  if (game.phase === 'gameover'||game.phase==='transition') return '';
   if (shot?.discharged) return 'Wild match! ×2 shot · ×1.4 next';
   if (game.wildBall) return 'Wild Blob · Hit any blob!';
   if (charge === fullCharge) return 'Wild Blob ready next · ×2';
@@ -80,11 +111,13 @@ function styleMessage() {
 }
 
 function syncHud(candidate = game.launchCandidate()) {
+  view.setEvolutionScale(game.ultimateRadiusTarget);
   view.canvas.classList.toggle('moving', !candidate);
   if (game.score !== lastScore) {
     score.value = String(game.score);
     // Keep long scores on one line without shrinking the wordmark or sticker.
     odometer.set(game.score);
+    if (game.score > lastScore) audio.playScore(odometer.model);
     lastScore = game.score;
   }
 
@@ -93,7 +126,17 @@ function syncHud(candidate = game.launchCandidate()) {
     nextBall.setAttribute('aria-label', `Next creature: ${evolution(game.nextValue).name}`);
     lastNext = game.nextValue;
     syncNextSize();
+  } else if(game.radiusScale!==lastNextScale)syncNextSize();
+
+  if(game.secondNextValue!==lastSecond){
+    drawBlobIcon(secondNextBall,game.secondNextValue,{sticker:true});
+    secondNextBall.setAttribute('aria-label',`Second upcoming creature: ${evolution(game.secondNextValue).name}`);
+    lastSecond=game.secondNextValue;
   }
+  const queueLabel=`Swap upcoming creatures. First ${evolution(game.nextValue).name}, second ${evolution(game.secondNextValue).name}`;
+  if(swapButton.getAttribute('aria-label')!==queueLabel)swapButton.setAttribute('aria-label',queueLabel);
+  const swapDisabled=game.phase==='transition'||game.phase==='gameover';
+  if(swapButton.disabled!==swapDisabled)swapButton.disabled=swapDisabled;
 
   if (game.discovered.size !== lastDiscoveryCount) {
     tracker.style.setProperty('--progress', `${100 * game.discovered.size / roster.length}%`);
@@ -114,15 +157,17 @@ function syncHud(candidate = game.launchCandidate()) {
   // while input and menu focus wait for the last visible drop.
   const showLoss=game.phase==='gameover'&&view.loss.complete;
   if(draining&&drag)clearDrag();
-  if(draining!==syncHud.wasDraining) {
-    progressionUi.boardsButton.disabled=draining;
-    progressionUi.bookButton.disabled=draining;
+  const blockedControls=draining||game.phase==='transition';
+  if(blockedControls!==syncHud.blockedControls) {
+    syncHud.blockedControls=blockedControls;
+    progressionUi.boardsButton.disabled=blockedControls;
+    progressionUi.bookButton.disabled=blockedControls;
     if(draining)progressionUi.beginShot();
   }
   if(showLoss!==lossVisible) {
     lossVisible=showLoss;
     gameOver.hidden=!showLoss;
-    if(showLoss){finalScore.textContent=game.score;restart.focus();}
+    if(showLoss){renderRunReport(gameOver,game);restart.focus();audio.playLossPanel();}
   }
   const warning = game.spawnWarning && game.phase !== 'gameover';
   const message = styleMessage();
@@ -130,7 +175,7 @@ function syncHud(candidate = game.launchCandidate()) {
     syncHud.lastCandidate = Boolean(candidate);
     syncHud.wasDraining=draining;
     status.textContent = game.phase === 'gameover' ? (draining?'The circle is swallowing everything…':'Shooting circle blocked') :
-      message || (candidate?.ghost ? (warning ? 'Shoot now - keep circle clear' : 'Shoot while blobs roll!') :
+      game.phase==='transition' ? 'On to the next board!' : message || (candidate?.ghost ? (warning ? 'Shoot now - keep circle clear' : 'Shoot while blobs roll!') :
       warning ? 'Keep the shooting circle clear!' : game.phase === 'moving' ? 'Blobs rolling...' : 'Drag back, release - Keep circle clear');
     lastStyleMessage = message;
     status.classList.toggle('spawn-warning', warning);
@@ -141,10 +186,11 @@ function syncHud(candidate = game.launchCandidate()) {
 
 function syncNextSize() {
   if(!view.viewWidth||!view.viewHeight) return;
-  const size=nextPortraitSize(view.levelCamera,view.viewWidth,view.viewHeight,game.nextValue,game.settings);
+  const size=nextPortraitSize(view.levelCamera,view.viewWidth,view.viewHeight,game.nextValue,game.settings,game.radiusScale);
   nextBall.style.setProperty('--next-width',`${size.canvasWidth}px`);
   nextBall.style.setProperty('--next-height',`${size.canvasHeight}px`);
   nextBall.style.setProperty('--next-padding-bottom',`${size.bottomPadding}px`);
+  lastNextScale=game.radiusScale;
 }
 
 function updateShotAim(candidate, force=false) {
@@ -152,7 +198,7 @@ function updateShotAim(candidate, force=false) {
   const prior = drag.candidate;
   drag.candidate = candidate;
   if (!candidate || !drag.pull?.power) { aim = null; return; }
-  if (force || !aim || prior?.x !== candidate.x || prior?.z !== candidate.z) {
+  if (force || !aim || prior?.x !== candidate.x || prior?.z !== candidate.z || prior?.value!==candidate.value || prior?.radius!==candidate.radius) {
     aim = shotFromPull(view.camera, drag.width, drag.height, candidate, drag.pull);
   }
 }
@@ -179,6 +225,12 @@ function clearDrag() {
 view.onResize = ()=>{clearDrag();syncNextSize();};
 window.addEventListener('resize', clearDrag);
 
+function swapUpcoming() {
+  if(game.swapNext()){updateShotAim(game.launchCandidate(),true);syncHud();}
+}
+swapButton.addEventListener('click',swapUpcoming);
+view.canvas.addEventListener('contextmenu',event=>{event.preventDefault();swapUpcoming();});
+
 view.canvas.addEventListener('pointerdown', event => {
   if (drag || event.button !== 0) return;
   const candidate = game.launchCandidate();
@@ -199,7 +251,7 @@ view.canvas.addEventListener('pointermove', event => {
 });
 
 view.canvas.addEventListener('pointerup', event => {
-  if (drag?.id !== event.pointerId) return;
+  if (drag?.id !== event.pointerId || event.pointerType==='mouse'&&event.button!==0) return;
   audio.unlock();
   updateDrag(event, game.launchCandidate());
   const wasMoving = game.phase === 'moving';
@@ -240,14 +292,59 @@ document.addEventListener('visibilitychange', () => {
 });
 
 restart.addEventListener('click', () => {
+  clearJourneyVisual();
   clearDrag();
   audio.stop();
+  audio.playAgain();
   view.clear();
   mergeChain = 0;
   progressionUi.beginShot();
-  game.reset();
+  discoveryReveal.clear();game.reset();view.setTable(getArena(game.tableId));progressionUi.sync();
   syncHud();
 });
+
+function clearJourneyVisual() {
+  journeyAnimation=null;view.journeyVisual=null;journeyBanner.hidden=true;
+}
+function beginJourneyVisual(journey) {
+  clearDrag();progressionUi.beginShot();
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  journeyAnimation={journey,age:0,swapAt:reduced ? .16 : .68,landAt:reduced ? .23 : 1.28,duration:reduced ? .38 : 1.65,reduced,landed:false};
+  journeyBanner.hidden=false;
+  document.querySelector('#journey-stage').textContent=`Stage ${journey.boardsReached}`;
+  document.querySelector('#journey-name').textContent=journey.name;
+  document.querySelector('#journey-carry').textContent=`${journey.carry.length} ${journey.carry.length===1?'blob':'blobs'} carried`;
+  return true;
+}
+game.onJourney=beginJourneyVisual;
+function advanceJourney(dt) {
+  const animation=journeyAnimation;if(!animation)return;
+  const {journey,swapAt,landAt,duration,reduced}=animation;
+  animation.age=Math.min(duration,animation.age+Math.max(0,dt));
+  const {age}=animation;
+  if(age>=swapAt&&!journey.committed) {
+    const orientations=new Map(journey.carry.map(({id})=>[id,view.rollStates.get(id)?.orientation.clone()]));
+    view.clear();game.commitJourney();view.setTable(journey.arena);
+    view.styleShown=game.charge;view.previousPressure=game.charge;
+    view.trackMotion(game.balls);
+    for(const [id,orientation] of orientations)if(orientation){const state=view.rollStates.get(id);state.orientation.copy(orientation);state.gelDirty=true;}
+    progressionUi.sync();syncNextSize();
+  }
+  if(age>=landAt&&!animation.landed){
+    animation.landed=true;
+    if(!reduced){view.landJourney(game.balls);if(game.balls.length)audio.playImpact(.7,false);}
+  }
+  const arriving=journey.committed;
+  const progress=arriving?Math.min(1,(age-swapAt)/(landAt-swapAt)):age/swapAt;
+  view.journeyVisual={journey,arriving,progress,reduced};
+  const veil=Math.max(0,1-Math.abs(age-swapAt)/(reduced ? .13 : .24))*.88;
+  const titleOpacity=Math.min(1,age/(reduced ? .07 : .25),Math.max(0,(duration-age)/(reduced ? .08 : .22)));
+  journeyBanner.style.setProperty('--journey-veil',veil);
+  journeyBanner.style.setProperty('--journey-title-opacity',titleOpacity);
+  journeyBanner.style.setProperty('--journey-title-y',`${(1-titleOpacity)*-12}px`);
+  journeyBanner.style.setProperty('--journey-title-scale',.92+.08*titleOpacity);
+  if(age>=duration){game.finishJourney();clearJourneyVisual();}
+}
 
 let previousTime = performance.now();
 let accumulatedTime = 0;
@@ -269,11 +366,13 @@ function animate(now) {
     accumulatedTime -= config.fixedStep;
   }
 
+  if(game.phase==='transition')advanceJourney(elapsed);
   const candidate = game.launchCandidate();
   // A held flow gesture survives settlement or a temporary blocked position.
   // Reproject only if its actual launch candidate changes, with the same pull.
   updateShotAim(candidate);
   syncHud(candidate);
+  discoveryReveal.advance(elapsed);
   odometer.update(elapsed);
   const mergeEvents = game.mergeEvents.splice(0).map(event => ({ ...event, chain: ++mergeChain }));
   if (game.phase !== 'moving') mergeChain = 0;
@@ -285,6 +384,9 @@ function animate(now) {
     if (game.phase === 'moving') audio.updateRoll(game.balls);
   }
   view.render(game, aim, elapsed, mergeEvents, Boolean(drag), candidate);
+  audio.updateVortex(view.loss, view.zoneWarning, elapsed);
+  audio.updateRewards(mergeEvents, game.ultimateTip, game.settings.ultimateTipDuration);
+  audio.updateGrowth(game);
   audio.updateShooter(candidate, game.shotCount, game.phase === 'ready' && game.charge === fullCharge);
   audio.updateTransfer(view.transfer.clock);
   requestAnimationFrame(animate);
