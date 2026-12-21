@@ -227,6 +227,44 @@ test('only the merge using the discharged Wild launch ID gets a suction burst', 
   assert.equal(splashes.length, before);
 });
 
+test('cancellation stops actual pressure and shortened transfer nodes, even on a quick release', () => {
+  const audio = new MergeAudio();
+  const nodes = [];
+  audio.buffers.set('liquid', {});
+  audio.context = {
+    currentTime: 0, state: 'running',
+    createBufferSource() {
+      const source = { connect: gain => gain, playbackRate: {},
+        start(time, offset, duration) { this.duration = duration; },
+        stop(time) { this.stopAt = time ?? 0; } };
+      nodes.push(source);
+      return source;
+    },
+    createGain: () => ({ connect() {}, gain: {
+      setValueAtTime() {}, linearRampToValueAtTime() {}, cancelAndHoldAtTime() {},
+    } }),
+  };
+  audio.playPressure('flight', 5);
+  audio.playPressure('gulp', 5);
+  audio.context.currentTime = .02;
+  audio.playPressure('cancel');
+  assert.equal(nodes.length, 3);
+  assert.ok(nodes.every(n => n.stopAt <= .03));
+  const clock = { active: true, quick: true, seen: {}, age: .22 };
+  audio.updateTransfer(clock);
+  assert.ok(nodes.at(-1).duration < .3);
+  audio.context.currentTime = .08;
+  audio.playLaunch(.9);
+  assert.ok(nodes.at(-1).stopAt <= .09);
+  audio.updateTransfer({ ...clock, age: transferTiming.end, active: false });
+  assert.equal(nodes.length, 4);
+  audio.updatePull(.7);
+  audio.stop();
+  assert.equal(nodes.at(-1).stopAt, 0);
+  assert.equal(audio.active.size, 0);
+  assert.equal(audio.liquid.size, 0);
+});
+
 test('only Ultimate adds the stereo surge and it keeps the rising chain lead', () => {
   const { audio, splashes, leads } = recordCues();
   audio.buffers.set('surge', {});
