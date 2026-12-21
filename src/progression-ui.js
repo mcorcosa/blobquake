@@ -244,7 +244,7 @@ export class ProgressionUI {
     const node=element('div','progress-level-summary');node.append(lv,summary);return node;
   }
   scoreCard(arena,earnedOnly=false) {
-    const p=this.progression,goals=byBoard(arena),next=goals.find(a=>!p.earned.has(a.id)),best=p.tableScores[arena.id],locked=!p.isUnlocked(arena.id);
+    const p=this.progression,goals=byBoard(arena),next=goals.find(a=>!p.earned.has(a.id)),best=p.tableScores[arena.id],locked=!p.isUnlocked(arena.id)&&p.run.table!==arena.id;
     const node=element('article','progress-goal score-milestone-card');
     const bestText=col(element('div','progress-eyebrow',`${arena.name}${locked?' · locked':''}`),element('strong','progress-goal-best',fmt(best)),element('small','progress-sub','BEST · ONE RUN'));
     const header=element('div','progress-score-header');header.append(tablePreview(arena),bestText);node.append(header);
@@ -256,7 +256,7 @@ export class ProgressionUI {
   achievementCard(a,locked=false) {
     const p=this.progression,earned=p.earned.has(a.id),secret=!!a.hint&&!earned,[glyph,color]=styleFor[a.category]??styleFor.Mastery;
     const boardId=a.boardId??arenas.find(board=>challenges[board.id]===a.stat)?.id;
-    locked=locked||!!(boardId&&!p.isUnlocked(boardId));
+    locked=locked||!!(boardId&&!p.isUnlocked(boardId)&&p.run.table!==boardId);
     const node=element('article',`progress-achievement${earned?' earned':''}`);
     node.setAttribute('aria-label',`${secret?'Secret achievement':a.name}. ${secret?a.hint:a.description} ${a.xp} XP. ${earned?'Earned.':locked?'Locked.':''}`);
     const title=element('h3',null,secret?'Secret':a.name);
@@ -291,7 +291,7 @@ export class ProgressionUI {
     this.content.append(filters);
     const scroll=element('div','progress-scroll');
     if(this.filter==='highlights') {
-      const locked=!p.isUnlocked(arena.id);
+      const locked=!p.isUnlocked(arena.id)&&p.run.table!==arena.id;
       if(this.unlockTarget) scroll.append(element('p','progress-goal-context',`Unlock ${getArena(this.unlockTarget).name} · Play ${arena.name} for XP`));
       else if(locked) scroll.append(element('p','progress-goal-context',`${arena.name} goals · Preview only`));
       scroll.append(this.scoreCard(arena),this.achievementCard(challengeFor(arena),locked));

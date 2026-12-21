@@ -1156,7 +1156,7 @@ export class PoolView {
     const inputKey = [ball.value,game.launchCharge,aim.dx,aim.dz,aim.power].join(":");
     this.aimAge = (this.aimAge ?? 0) + dt;
     const board = game.balls.map(b => `${b.id}/${b.value}/${b.x}/${b.z}/${b.vx}/${b.vz}`).join(';');
-    const key = `${game.currentId}:${game.charge}:${aim.dx}:${aim.dz}:${aim.power}:${board}`;
+    const key = `${game.currentId}:${inputKey}:${ball.x}:${ball.z}:${ball.radius}:${board}`;
     if (this.aimCache?.key !== key && (!ball.ghost || this.aimCache?.inputKey !== inputKey || this.aimAge >= .06 ||
          Math.hypot(ball.x - this.aimCache.x, ball.z - this.aimCache.z) > .14)) {
       const {path,targetId} = predictShotTrace(game, aim, ball);
