@@ -555,7 +555,11 @@ body { margin: 0; min-height: 100dvh; display: grid; place-items: center; oversc
 
 /* The result stamps arrive one by one, then the overall medal and total.
    Report values and restart remain immediately accessible. */
-.report-row { animation:none; }
+.report-row { animation:category-row-reveal .27s ease-out both; }
+.report-style { animation-delay:.08s; }
+.report-score { animation-delay:.35s; }
+.report-blobs { animation-delay:.62s; }
+.report-board { animation-delay:.89s; }
 .category-grade { animation:category-stamp .36s cubic-bezier(.15,.83,.3,1) both; }
 .report-style .category-grade { animation-delay:.08s; }
 .report-score .category-grade { animation-delay:.35s; }
@@ -570,6 +574,7 @@ body { margin: 0; min-height: 100dvh; display: grid; place-items: center; oversc
 .report-final-label { font:800 11px/1 system-ui,sans-serif;letter-spacing:.10em;color:#e3ddfa; }
 .report-final .final-score { color:#e4ff75;white-space:nowrap;margin:3px 0 0;line-height:1;font-size:clamp(12px,calc(155cqw / var(--score-digits,1)),40px);letter-spacing:-.03em;text-shadow:0 3px #2b1944; }
 @keyframes category-stamp { 0%{opacity:0;transform:scale(1.7) rotate(-12deg)} 35%{opacity:1} 68%{transform:scale(.92) rotate(3deg)} 100%{opacity:1;transform:none} }
+@keyframes category-row-reveal { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:none} }
 @keyframes final-points-stamp { 0%{opacity:0;transform:scale(.67)} 70%{opacity:1;transform:scale(1.07)} 100%{opacity:1;transform:none} }
 @media (max-height:630px){
   .run-report { gap:7px; padding:10px 11px; }
@@ -618,4 +623,4 @@ body { margin: 0; min-height: 100dvh; display: grid; place-items: center; oversc
   .report-restart { min-height:28px; }
   .report-final .final-score { font-size:clamp(10px,calc(145cqw / var(--score-digits,1)),22px); }
 }
-@media(prefers-reduced-motion:reduce){.category-grade,.grade-medal,.grade-message,.grade-medal[data-grade="S"]::after,.report-final{animation:none;}}
+@media(prefers-reduced-motion:reduce){.report-row,.category-grade,.grade-medal,.grade-message,.grade-medal[data-grade="S"]::after,.report-final{animation:none;}}

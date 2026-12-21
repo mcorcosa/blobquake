@@ -1485,9 +1485,18 @@ export class PoolView {
         continue;
       }
       const {from,to}=journey.carry[index];
-      const centerX=(index-(journey.carry.length-1)/2)*1.12;
-      const start=arriving?{x:centerX,z:-.65}:from;
-      const end=arriving?to:{x:centerX,z:-.65};
+      const heroes=journey.carry;
+      let fan={x:0,z:-.9};
+      if(heroes.length===2) {
+        const spacing=(heroes[0].ball.radius+heroes[1].ball.radius+.32)/2;
+        fan={x:(index===0?-1:1)*spacing,z:-.9};
+      } else if(heroes.length===3) {
+        const spread=Math.max(1,(heroes[1].ball.radius+heroes[2].ball.radius+.45)/2);
+        const depth=Math.max(1.25,heroes[0].ball.radius+Math.max(heroes[1].ball.radius,heroes[2].ball.radius)+.42);
+        fan=index===0?{x:0,z:-.9-depth*.62}:{x:(index===1?-1:1)*spread,z:-.9+depth*.38};
+      }
+      const start=arriving?fan:from;
+      const end=arriving?to:fan;
       meshes.root.position.x=THREE.MathUtils.lerp(start.x,end.x,eased);
       meshes.root.position.z=THREE.MathUtils.lerp(start.z,end.z,eased);
       // The carry glides toward open screen space before climbing, then

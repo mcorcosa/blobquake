@@ -112,9 +112,9 @@ function col(...children) {const node=element('div','progress-col');node.append(
 function head(title,detail) {return line(element('h3','progress-section-title',title),element('small','progress-sub',detail));}
 
 export class ProgressionUI {
-  constructor(progression,{onOpen,onSwitch,hasActiveRun,onMenu=()=>{}}) {
+  constructor(progression,{onOpen,onSwitch,hasActiveRun,onMenu=()=>{},canOpen=()=>true}) {
     this.onMenu=onMenu;
-    this.progression=progression;this.onOpen=onOpen;this.onSwitch=onSwitch;this.hasActiveRun=hasActiveRun;
+    this.progression=progression;this.onOpen=onOpen;this.onSwitch=onSwitch;this.hasActiveRun=hasActiveRun;this.canOpen=canOpen;
     this.dialog=document.querySelector('#progress-dialog');this.content=document.querySelector('#progress-content');
     this.header=this.dialog.querySelector('.progress-header');this.title=document.querySelector('#progress-title');
     this.subtitle=document.querySelector('#progress-subtitle');this.titleIcon=document.querySelector('#progress-title-icon');
@@ -170,6 +170,7 @@ export class ProgressionUI {
     this.dialog.style.width=`${game.width}px`;this.dialog.style.height=`${game.bottom-top}px`;
   }
   open(mode) {
+    if(!this.canOpen())return;
     this.onOpen();this.returnToBoard=false;this.unlockTarget=null;
     if(mode==='book') {this.bookBoard=this.progression.run.table;this.filter='highlights';this.showBook();}
     else {

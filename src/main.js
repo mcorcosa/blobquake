@@ -88,6 +88,7 @@ let lastNextScale;
 let lastDiscoveryCount = -1;
 let mergeChain = 0;
 progressionUi = new ProgressionUI(progression,{
+  canOpen:()=>game.phase!=='transition'&&!(game.phase==='gameover'&&!view.loss.complete),
   onOpen:()=>{clearDrag();audio.stop();audio.playMenu('open');},
   onMenu:kind=>audio.playMenu(kind),
   hasActiveRun:()=>game.phase!=='gameover'&&(game.shotCount>0||game.score>0||game.balls.length>1),
@@ -228,8 +229,22 @@ window.addEventListener('resize', clearDrag);
 function swapUpcoming() {
   if(game.swapNext()){updateShotAim(game.launchCandidate(),true);syncHud();}
 }
-swapButton.addEventListener('click',swapUpcoming);
-view.canvas.addEventListener('contextmenu',event=>{event.preventDefault();swapUpcoming();});
+let suppressTouchSwap=false;
+swapButton.addEventListener('pointerdown',()=>{suppressTouchSwap=false;});
+swapButton.addEventListener('click',event=>{
+  if(suppressTouchSwap){suppressTouchSwap=false;return;}
+  if(event.button===0)swapUpcoming();
+});
+function swapContextMenu(event) {
+  event.preventDefault();
+  if(event.pointerType==='touch'){
+    if(event.currentTarget===swapButton)suppressTouchSwap=true;
+    return;
+  }
+  if(event.button===2)swapUpcoming();
+}
+view.canvas.addEventListener('contextmenu',swapContextMenu);
+swapButton.addEventListener('contextmenu',swapContextMenu);
 
 view.canvas.addEventListener('pointerdown', event => {
   if (drag || event.button !== 0) return;
