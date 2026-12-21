@@ -5,6 +5,9 @@ const muteKey = 'merge-pool-muted';
 const maxVoices = 28;
 const chainSemitones = [0, 2, 4, 7, 9, 11, 12];
 const rollGain = 10 ** (-3 / 20);
+const ventGain = 10 ** (-5 / 20);
+const meterRates = [.87, .976, 1.095, 1.23, 1.38];
+const meterVolumes = [.21, .24, .27, .30, .335];
 
 export class MergeAudio {
   constructor() {
@@ -15,8 +18,9 @@ export class MergeAudio {
     this.rollVariant = -1;
     this.generation = 0;
     this.liquid = new Map();
-    this.pullPeak = 0;
-    this.nextPull = 0;
+    this.pipes = new Map();
+    this.nextGulp = 0;
+    this.nextMiss = this.nextShooter = this.nextRumble = 0;
     this.loading = new Map();
     // Fetch during game startup. Decode on the first gesture with the same
     // context used for playback. Missing files silence only the affected cue.
@@ -81,14 +85,16 @@ export class MergeAudio {
     }
     this.active.clear();
     this.liquid.clear();
-    this.pullPeak = this.nextPull = 0;
+    this.pipes.clear();
+    this.nextGulp = 0;
+    this.nextMiss = this.nextShooter = this.nextRumble = 0;
     this.nextStart = 0;
     this.nextImpact = 0;
     this.nextRoll = 0;
   }
 
   playLaunch(power) {
-    this.cancelLiquid('comet', 'bloom');
+    this.cancelLiquid('comet', 'bloom', 'spawn', 'ghost');
     if (this.muted || !this.context || this.context.state === 'closed' || power <= 0) return;
     this.nextRoll = this.context.currentTime + .046;
     const play = () => this.splash('launch', this.context.currentTime + .004,
@@ -142,33 +148,102 @@ export class MergeAudio {
     }
   }
 
-  updatePull(power) {
-    if (!power) {
-      this.pullPeak = this.nextPull = 0;
-      this.cancelLiquid('pull');
-      return;
-    }
-    if (this.muted || this.context?.state !== 'running' || globalThis.document?.hidden ||
-        power < this.pullPeak + .12) return;
+  playReaction(kind) {
+    if (this.muted || this.context?.state !== 'running' || globalThis.document?.hidden) return;
     const now = this.context.currentTime;
-    if (now < this.nextPull) return;
-    this.pullPeak = power;
-    this.nextPull = now + .16;
-    this.splash('pull', now, .095 + .117 * power, .74 + .65 * power);
+    if (kind === 'nearMiss' && now >= this.nextMiss) {
+      this.nextMiss = now + .50;
+      this.splash('nearMiss', now, .145, .98);
+    }
+  }
+
+  updateShooter(candidate, shotCount, wild) {
+    if (!candidate) return;
+    // The preview is recreated every frame and can blink off if blocked.
+    // A real shooter, in contrast, keeps its object through aim and resize.
+    if (candidate.ghost) {
+      if (shotCount === this.ghostShot) return;
+      this.ghostShot = shotCount;
+    } else {
+      if (candidate === this.readyBall) return;
+      this.readyBall = candidate;
+      this.ghostShot = null;
+      if (wild) return;
+    }
+    if (this.muted || this.context?.state !== 'running' || globalThis.document?.hidden) return;
+    const now = this.context.currentTime;
+    if (now < this.nextShooter) return;
+    this.nextShooter = now + .25;
+    if (candidate.ghost) this.splash('ghost', now + .045, .12, 1.18);
+    else this.splash('spawn', now, .185, .91);
   }
 
   playPressure(kind, charge) {
     if (kind === 'cancel') {
-      this.cancelLiquid('flight', 'gulp', 'full');
+      this.nextGulp = 0;
+      this.cancelLiquid('flight', 'gulp1', 'gulp2', 'gulp3', 'gulp4', 'gulp5');
       return;
     }
     if (this.muted || this.context?.state !== 'running' || globalThis.document?.hidden) return;
     const now = this.context.currentTime;
     if (kind === 'flight') {
-      this.splash('flight', now, .175, .91 + .038 * charge);
-    } else {
-      this.splash('gulp', now, .19, .74 * 2 ** ((charge - 1) / 6));
-      if (charge === 5) this.splash('full', now + .068, .29, 1);
+      this.splash('flight', now, .055, .91 + .038 * charge);
+    } else if (kind === 'drain') {
+      this.splash('drain', now, .205, .70);
+    } else if (kind === 'gulp') {
+      // Separate two-part glugs even if several letters land together.
+      const start = Math.max(now, this.nextGulp);
+      const rate = meterRates[charge - 1];
+      this.splash('gulp', start, meterVolumes[charge - 1], rate, 0, 'gulp' + charge);
+      this.nextGulp = start + .33 / rate;
+    }
+  }
+
+  updateSteam(state) {
+    const now = this.context?.currentTime;
+    if (!state?.steam || this.muted || this.context?.state !== 'running' || globalThis.document?.hidden) {
+      for (const { source, level } of this.pipes.values()) {
+        level.setTargetAtTime(0, now, .012);
+        source.stop(now + .06);
+      }
+      this.pipes.clear();
+      return;
+    }
+    const buffer = this.buffers.get('pipes');
+    if (!buffer) return;
+    // Both loops follow the actual animated vent intensity, including
+    // the brief entry puff. No independent clock or timer for the hiss.
+    const { boiling, hot, steam } = state;
+    for (const kind of ['pipe', 'hiss']) {
+      if (!this.pipes.has(kind)) {
+        if (this.active.size >= maxVoices) return;
+        const source = this.context.createBufferSource();
+        const gain = this.context.createGain();
+        source.buffer = buffer;
+        source.loop = true;
+        [source.loopStart, source.loopEnd] = cues[kind].cuts[0];
+        gain.gain.value = 0;
+        source.connect(gain).connect(this.master);
+        this.active.add(source);
+        this.pipes.set(kind, { source, level: gain.gain });
+        source.onended = () => {
+          this.active.delete(source);
+          source.disconnect();
+          gain.disconnect();
+        };
+        source.start(now, source.loopStart);
+      }
+      const level = this.pipes.get(kind).level;
+      if (kind === 'pipe') {
+        level.setTargetAtTime(boiling * (.042 + .044 * hot) * ventGain, now, .035);
+      } else {
+        // Keep faint wisps quiet. Lift the visible puff, easing the
+        // strongest jets toward a .21 ceiling during the pressure surge.
+        const wisp = steam * (.072 + .068 * hot) * ventGain;
+        const puff = wisp + Math.max(0, steam - .2) ** 1.5 * (.143 + .047 * hot);
+        const hiss = puff <= .17 ? puff : .17 + .04 * Math.tanh((puff - .17) / .04);
+        level.setTargetAtTime(hiss, now, .020);
+      }
     }
   }
 
@@ -193,10 +268,28 @@ export class MergeAudio {
 
   playMerges(events, wildId) {
     if (this.muted || this.context?.state !== 'running') return;
+    if (events.length) {
+      const now = this.context.currentTime;
+      if (events.some(event => event.ultimate)) {
+        this.cancelLiquid('rumble');
+        this.nextRumble = now + 1.65;
+      } else if (now >= this.nextRumble) {
+        // Simultaneous expanding rings share one rumble, timed to the
+        // longest physical wave. Size alone never implies a shockwave.
+        let duration = 0;
+        for (const { shockwave } of events) {
+          if (shockwave && !shockwave.ultimate) duration = Math.max(duration, shockwave.duration);
+        }
+        if (duration > 0) {
+          this.nextRumble = now + duration;
+          this.splash('rumble', now + .008, .22, .50 / duration);
+        }
+      }
+    }
     for (const { value, ultimate, chain = 1, sources } of events) {
       const now = this.context.currentTime;
       if (wildId != null && sources?.some(source => source.id === wildId)) {
-        this.cancelLiquid('full', 'flight', 'comet', 'bloom');
+        this.cancelLiquid('flight', 'comet', 'bloom');
         this.splash('suction', now, .26, 1);
       }
       // Avoid piling identical attacks onto the scheduling horizon in a burst.
@@ -227,12 +320,13 @@ export class MergeAudio {
     }
   }
 
-  splash(kind, start, volume, rate, variant = 0) {
+  splash(kind, start, volume, rate, variant = 0, slot = kind) {
     if (this.active.size >= maxVoices) return;
     const { clip, cuts, attack = .006, fade = .024 } = cues[kind];
     const buffer = this.buffers.get(clip);
     if (!buffer) return;
-    if (clip === 'liquid') this.cancelLiquid(kind);
+    const tracked = clip === 'liquid' || clip === 'pipes';
+    if (tracked) this.cancelLiquid(slot);
     const [offset, end, correction = 1] = cuts[variant];
     const duration = end - offset;
     const source = this.context.createBufferSource();
@@ -246,9 +340,9 @@ export class MergeAudio {
     gain.gain.linearRampToValueAtTime(0, finish);
     source.connect(gain).connect(this.master);
     this.active.add(source);
-    if (clip === 'liquid') this.liquid.set(kind, { source, level: gain.gain, start });
+    if (tracked) this.liquid.set(slot, { source, level: gain.gain, start });
     source.onended = () => {
-      if (this.liquid.get(kind)?.source === source) this.liquid.delete(kind);
+      if (this.liquid.get(slot)?.source === source) this.liquid.delete(slot);
       this.active.delete(source);
       source.disconnect();
       gain.disconnect();

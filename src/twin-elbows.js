@@ -422,7 +422,7 @@ function flow(c, rig, line, side, state, sprites, pose) {
 
 function vent(c, rig, side, state, sprites, pose) {
   const { boiling, hot, impact, recoil, glow, time, puff } = state;
-  if (!boiling && !recoil) return;
+  if (!boiling && !recoil) return 0;
   c.save();
   c.scale(side, 1);
   c.translate(rig.x, rig.y - rig.setback);
@@ -443,11 +443,13 @@ function vent(c, rig, side, state, sprites, pose) {
     c.drawImage(sprites.steam, x - r, y - r, 2*r, 2*r);
   }
   const jet = (time * (.84 + .29 * hot) + side * .11 + 1) % 1;
+  let jetAlpha = 0;
   if (jet < .78 && boiling) {
     const phase = jet / .78;
     const r = (5 + 6 * phase) * (1 + .2 * hot);
     const x = 10 + 13 * phase, y = -10 - 16 * phase;
-    c.globalAlpha = boiling * Math.sin(Math.PI * phase) * (.68 + .26 * hot);
+    jetAlpha = boiling * Math.sin(Math.PI * phase) * (.68 + .26 * hot);
+    c.globalAlpha = jetAlpha;
     c.drawImage(sprites.steam, x - r, y - r, 2*r, 2*r);
   }
   if (hot || recoil) {
@@ -478,6 +480,7 @@ function vent(c, rig, side, state, sprites, pose) {
     c.stroke();
   }
   c.restore();
+  return .72 * power + .28 * jetAlpha;
 }
 
 function socketLight(c, rig, side, state, sprite) {
@@ -597,9 +600,10 @@ export function createTwinElbows(gauge) {
       clear(joints, fittings.canvas);
       socketsLit = Boolean(state.glow || state.recoil);
     }
+    let steam = 0;
     for (const side of [-1, 1]) {
       flow(live, rig, line, side, state, sprites, pose);
-      vent(live, rig, side, state, sprites, pose);
+      steam += .5 * vent(live, rig, side, state, sprites, pose);
       if (socketsLit) socketLight(joints, rig, side, state, sprites.light);
     }
     clear(brass);
@@ -613,6 +617,7 @@ export function createTwinElbows(gauge) {
     brass.translate(-535, -114);
     drawDial(brass, state);
     brass.restore();
+    return steam;
   }
   return { resize, animate };
 }

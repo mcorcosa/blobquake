@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { config } from './game.js';
 import { evolution } from './roster.js';
+import { mergeLightProfile } from './feedback.js';
 
 // A single felt-aligned pass paints the luminous wave edge and its soft spill.
 // Its leading radius follows the actual physical wave when one exists.
@@ -13,6 +14,7 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
       bodyRadius: { value: event.radius },
       energy: { value: 1 },
       poolEnergy: { value: 1 },
+      poolRadius: { value: 1 },
       flare: { value: reward.flare },
       flourish: { value: reward.flourish },
       graphicReach: { value: reward.reach },
@@ -31,7 +33,7 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
       }`,
     fragmentShader: `
       uniform vec2 center;
-      uniform float waveRadius, bodyRadius, energy, poolEnergy, flare, seed, flourish, graphicReach, graphicStrength, graphicPhase;
+      uniform float waveRadius, bodyRadius, energy, poolEnergy, poolRadius, flare, seed, flourish, graphicReach, graphicStrength, graphicPhase;
       uniform vec3 tint;
       varying vec2 floorPosition;
       float square(float x) { return x * x; }
@@ -46,7 +48,7 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
         float lobe = pow(max(0.0, cos(theta * 12.0 + seed + .28 * sin(theta * 5.0))), 23.0);
         float flick = .56 + .44 * sin(theta * 7.0 + seed) * sin(theta * 7.0 + seed);
         float ray = lobe * flick * exp(-abs(edge) / (.17 + flare * .72)) * energy * 1.05;
-        float pool = exp(-square(dist / (bodyRadius * 1.7 + .30))) * poolEnergy * .28;
+        float pool = exp(-square(dist / poolRadius)) * poolEnergy * .28;
         float scallop = .06 + .07 * cos(theta * 8.0 + seed);
         float gelEcho = exp(-square((edge + .26 + scallop) / (.11 + .05*flare))) * energy * (.48 + .85*flourish);
         // A separate short graphic splash, deliberately broken into irregular
@@ -79,7 +81,10 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
   const uniforms=material.uniforms;
   uniforms.center.value.set(event.x,event.z);
   uniforms.waveRadius.value=uniforms.bodyRadius.value=event.radius;
-  uniforms.energy.value=uniforms.poolEnergy.value=1;
+  const lighting=mergeLightProfile(event);
+  uniforms.energy.value=1;
+  uniforms.poolEnergy.value=lighting.pool;
+  uniforms.poolRadius.value=event.radius*lighting.poolRadius+lighting.poolPadding;
   uniforms.flare.value=reward.flare;
   uniforms.flourish.value=reward.flourish;
   uniforms.graphicReach.value=reward.reach*(event.ultimate?.85:1.13);
@@ -88,6 +93,7 @@ export function createMergeAura(geometry, event, reward, reusableMaterial) {
   uniforms.seed.value=event.id*.618;
   uniforms.tint.value.set(evolution(Math.min(event.value,2048)).color);
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.userData.poolPeak=lighting.pool;
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = .029;
   mesh.scale.set(config.halfWidth * 2, config.halfLength * 2, 1);
@@ -101,7 +107,7 @@ export function updateMergeAura(aura, event, reward, age) {
   const fade = wave ? 1 - Math.max(0, age - wave.duration) / .20 : (1 - p) ** .65;
   aura.material.uniforms.waveRadius.value = radius;
   aura.material.uniforms.energy.value = Math.max(0, fade) * (.78 + reward.strength * .22);
-  aura.material.uniforms.poolEnergy.value = (1 - p) ** 1.3;
+  aura.material.uniforms.poolEnergy.value = aura.userData.poolPeak*(1 - p) ** 1.3;
   aura.material.uniforms.graphicPhase.value = Math.min(1,age/(.38+.16*reward.strength+.12*reward.flourish));
   aura.visible = fade > 0 || p < 1;
 }

@@ -9,6 +9,16 @@
     "docs/QUESTIONS.md",
     "docs/PLAYER-MOTIVATION.md",
     "package.json",
+    "../docs/handoffs/2026-12-21-blobquake-pull-joystick.md",
+    "../docs/handoffs/2026-12-21-blobquake-meter-pipes.md",
+    "../docs/handoffs/2026-12-21-blobquake-recorded-meter.md",
+    "../docs/handoffs/2026-12-21-blobquake-silent-shiver.md",
+    "../docs/handoffs/2026-12-21-blobquake-liquid-finale-rework.md",
+    "../docs/handoffs/2026-12-21-blobquake-liquid-reactions.md",
+    "../docs/handoffs/2026-12-21-blobquake-selective-merge-light.md",
+    "../docs/handoffs/2026-12-21-blobquake-black-hole-visual-goals.md",
+    "../docs/handoffs/2026-12-21-blobquake-wild-pressure-audio.md",
+    "../docs/handoffs/2026-12-21-blobquake-living-idles-push.md",
     "../docs/handoffs/2026-12-21-blobquake-aim-target-reactions.md",
     "../docs/handoffs/2026-12-21-blobquake-living-idles.md",
     "../docs/handoffs/2026-12-21-blobquake-stack-boards-achievements.md",
@@ -66,7 +76,7 @@
     "3d"
   ],
   "controls": [
-    "Owner-confirmed: drag backward to aim and set power, then release to shoot from its legal position in the protected shooting circle. MP3D-051 permits the pulsing nonphysical ghost to launch immediately and physically hit moving blobs during ordinary rolls; unresolved Wild/Ultimate protection or no legal space waits for settlement."
+    "Owner-confirmed: drag backward then release a legal candidate; translucent pull joystick trial MP3D-059 measures radial screen distance for power and projects direction from the candidate, center cancels. MP3D-051 permits pulsing nonphysical ghost aim/release during ordinary rolls; unresolved Wild/Ultimate protection or no legal space waits for settlement."
   ],
   "decisions": [
     "19 December 2026, owner: Explore a 3D merge pool game. Define the concept together first. Development and delegation require the owner to explicitly approve starting work.",
@@ -109,15 +119,17 @@
     "20 December 2026, owner: Improve animations, feedback, feel and spectacle within presentation-only scope, preserving gameplay (MP3D-050).",
     "21 December 2026, owner: Permit pulsing nonphysical NEXT ghost to be aimed and released immediately to hit moving blobs, refining ordinary settled launch timing in MP3D-003/023 (MP3D-051).",
     "21 December 2026, owner: Initially increased ordinary and merge splashes and requested chunky blobby font/visible feats melting into meter (MP3D-052); MP3D-054 later quiets travel and non-merge impact droplets with size and expected count proportional to source radius, retaining merge/wave emphasis.",
-    "21 December 2026, owner via Sound Manager: Wetter and more satisfying sounds; rejected synthesized mixes, preferred recorded cues 1/4/5/7 for trial and requested quieter rolling, larger size-scaled splash, rising chain pitch and deep liquid Ultimate aftermath (MP3D-053).",
-    "21 December 2026, owner: Approved liquid fusion, elastic rail compression/ripples, chain lighting/Echo, near-miss flinch/relaxation, odometer, lingering wet droplets and refined ordinary travel/non-merge impact spray to smaller/fewer droplets proportional to source radius (MP3D-054).",
+    "21 December 2026, owner via Sound Manager: Preferred recorded 1/4/5/7, scaled merge/chain/Ultimate audio, pressure/Wild and reaction cues; retired pull/shiver sounds, then requested one recorded meter double glug varied by pitch/volume for gains and lower misses, softer steam/rumble (MP3D-053).",
+    "21 December 2026, owner: Approved liquid fusion, elastic rail compression/ripples, chain lighting/Echo, near-miss flinch/relaxation, odometer and proportional ordinary droplets; later refined lighting to selective broad effects for larger matches/chains and smaller local glow for small matches (MP3D-054).",
     "21 December 2026, owner: Slower level progression targeting Infinity in 25–40 solid runs, map-specific achievements, recalculated levels while retaining XP, achievements and unlocked boards (MP3D-055). Exact thresholds provisional.",
-    "21 December 2026, owner: Give blobs living grounded idles and smooth transitions, holding actual rolling orientation; also worried/terrified shaking of an aimed-at blob (MP3D-056).",
-    "21 December 2026, owner via Art Director: Approved A Stack button and independent board selector/Achievements UI (MP3D-057, Q009 resolved)."
+    "21 December 2026, owner: Give blobs living grounded idles and smooth transitions, holding actual rolling orientation; aimed-at blobs show worry/terror with short intermittent tremors, weaker and less frequent for a smaller shooter relative to target (MP3D-056).",
+    "21 December 2026, owner via Art Director: Approved A Stack button and independent board selector/Achievements UI (MP3D-057, Q009 resolved).",
+    "21 December 2026, owner via Art Director: Stronger near-loss animation, black-hole drain before game over and concise image-led menus; later requested detailed 3D liquid-suction finale rework (MP3D-058). Three end-screen concepts requested, selection pending (Q008).",
+    "21 December 2026, owner: Trial a transparent pull joystick to improve direction and strength adjustment within existing drag/release/flow/Wild rules (MP3D-059)."
   ],
   "team": {
     "manager": "01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1",
     "librarian": "01a28e55-45e8-7740-80de-efa81aa28d17"
   },
-  "notes": "21 December 2026: PM accepted local MP3D-056 aim-target worry→terror/grounded shiver refinement, http://localhost:4178. First reachable existing target incl one bank/direct beyond dots/ghost/Wild, easing on retarget/cancel/release and actual impact priority; exact tuning provisional. Worker 53 checks, PM eight hashes, 160 prediction/live targets/skips across eight arenas, unchanged dot digest and 840 view frames at 30/60/120Hz with no position/roll change. Living idles, Stack selector/Achievements MP3D-057 (Q009 resolved), recorded wet audio/crescendo/Ultimate MP3D-053, and paced XP MP3D-055 retained. No game rules changed. Owner feel/listening, actual phone and real-run pacing pending. Q003 physical pacing, Q008 motivation proposal open. Last verified hosted through MP3D-054 4cca070/run 50851713123; current work local only. Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions. See docs/README.md and docs/QUESTIONS.md. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
+  "notes": "21 December 2026: PM accepted local MP3D-059 pull joystick at http://localhost:4178; press-centered transparent ring, screen-distance power and direction projected from actual candidate, center cancel; ghost/Wild retained. Worker 27 focused checks, PM nine hashes/6912 samples/72 launches across eight shapes/three sizes; 50px at 390x626 gives .543 both starts. Edge clipping and phone feel open. Latest MP3D-053 one CC0 noisymichael recorded double glug varied by pitch/gain for five gains and lower misses, softer steam/rumble, no extra full splash or Wild drain. Earlier layered mix rejected. 53 focused tests, PM four current prefixes and 5+2 vs Wild two gains/zero drains logs. Owner listening provisional. Silent shiver/pull, selective lighting, liquid reactions and 3D finale also local. Last verified hosted 57a2edc after 9a1bf50/run 50865782169. End-screen concepts await owner selection Q008; real-run pacing, phone and owner feel pending. Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions. See docs/README.md and docs/QUESTIONS.md. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
 }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { cues, recordings } from '../src/splashes.js';
 import { TransferClock, transferTiming } from '../src/wild-transfer.js';
 import { PoolView } from '../src/presentation.js';
+import { newJellyMotion } from '../src/jelly-motion.js';
 import { MergeAudio } from '../src/audio.js';
 
 function recordCues(currentTime = 0) {
@@ -138,7 +139,7 @@ test('rolling follows the fastest blob, yields to impacts and goes quiet at rest
   assert.deepEqual(splashes.map(([kind]) => kind), ['roll', 'roll', 'hit']);
 });
 
-test('the six WAVs contain every selected cut', () => {
+test('all seven WAVs contain every selected cut', () => {
   const durations = {};
   for (const [clip, url] of Object.entries(recordings)) {
     const wav = readFileSync(url);
@@ -147,23 +148,72 @@ test('the six WAVs contain every selected cut', () => {
     const byteRate = wav.readUInt32LE(format + 8);
     durations[clip] = wav.readUInt32LE(wav.indexOf('data') + 4) / byteRate;
   }
-  assert.equal(Object.keys(durations).length, 6);
+  assert.equal(Object.keys(durations).length, 7);
   for (const { clip, cuts } of Object.values(cues)) {
     for (const [start, end] of cuts) assert.ok(start >= 0 && end > start && end <= durations[clip]);
   }
 });
 
-test('pull reacts only to increasing power and never loops on hold or jitter', () => {
+test('a targeted blob shivers silently', () => {
   const { audio, splashes } = recordCues();
-  for (const power of [.05, .2, .22, .21, .22, .22, .87, .84, .89]) {
-    audio.updatePull(power);
-    audio.context.currentTime += .2;
+  assert.equal('shiver' in cues, false);
+  audio.playReaction('shiver', 1);
+  audio.playReaction('shiver', 2);
+  assert.equal(splashes.length, 0);
+});
+
+test('shooters and ghosts announce only fresh appearances, never Wild reveals', () => {
+  const { audio, splashes } = recordCues();
+  const shooter = { id: 1 };
+  audio.updateShooter(shooter, 0, false);
+  audio.updateShooter(shooter, 0, false);
+  audio.context.currentTime = .3;
+  audio.updateShooter({ ghost: true }, 1, false);
+  audio.updateShooter(null, 1, false);
+  audio.context.currentTime = .8;
+  audio.updateShooter({ ghost: true }, 1, false);
+  audio.updateShooter({ ghost: true }, 2, false);
+  audio.updateShooter({ ghost: true }, 3, false);
+  audio.context.currentTime = 1.4;
+  audio.updateShooter({ id: 4 }, 3, true);
+  assert.deepEqual(splashes.map(x => x[0]), ['spawn', 'ghost', 'ghost']);
+});
+
+test('only a swept near miss flinches and sounds, with a cooldown for crowded play', () => {
+  const { audio, splashes } = recordCues();
+  function pass(x) {
+    const balls = [{ id: 1, x: 0, z: 0, radius: .36 }, { id: 2, x, z: .075, radius: .36 }];
+    const rollStates = new Map(balls.map(ball => [ball.id, {
+      x: ball.x, z: ball.id === 1 ? 0 : -.075, motion: newJellyMotion(),
+    }]));
+    PoolView.prototype.detectNearMisses.call({ rollStates, onReaction: kind => audio.playReaction(kind) }, balls);
+    return rollStates.get(1).motion.flinch;
   }
-  assert.equal(splashes.length, 2);
-  assert.ok(splashes[1][2] > splashes[0][2] && splashes[1][3] > splashes[0][3]);
-  audio.updatePull(0);
-  audio.updatePull(.2);
-  assert.equal(splashes.length, 3);
+  assert.equal(pass(.7), 0);
+  assert.equal(pass(1.3), 0);
+  assert.equal(splashes.length, 0);
+  assert.ok(pass(.86) > 0);
+  pass(.86);
+  assert.equal(splashes.length, 1);
+  audio.context.currentTime = .6;
+  pass(.86);
+  assert.deepEqual(splashes.map(x => x[0]), ['nearMiss', 'nearMiss']);
+});
+
+test('actual overlapping rings share a rumble and Ultimate keeps its own explosion', () => {
+  const { audio, splashes } = recordCues();
+  const ring = { value: 128, shockwave: { duration: .47 } };
+  const rumbles = () => splashes.filter(x => x[0] === 'rumble');
+  audio.playMerges([{ value: 128 }]);
+  assert.equal(rumbles().length, 0);
+  audio.playMerges([{ value: 32, shockwave: { duration: .36 } }, ring]);
+  audio.context.currentTime = .20;
+  audio.playMerges([ring]);
+  assert.equal(rumbles().length, 1);
+  assert.equal(rumbles()[0][3], .50 / .47);
+  audio.context.currentTime = .6;
+  audio.playMerges([ring, { value: 4096, ultimate: true, shockwave: { ultimate: true } }]);
+  assert.equal(rumbles().length, 1);
 });
 
 test('lettering cues follow visible travel and arrival, skipping a cancelled gain', () => {
@@ -183,13 +233,28 @@ test('lettering cues follow visible travel and arrival, skipping a cancelled gai
   tick(5, .25);
   tick(5, .46);
   tick(5, .08);
-  assert.deepEqual(splashes.map(x => x[0]), ['flight', 'gulp', 'flight', 'gulp', 'full']);
+  assert.deepEqual(splashes.map(x => x[0]), ['flight', 'gulp', 'flight', 'gulp']);
+  assert.equal(splashes[0][2], .055);
   assert.ok(splashes[3][3] > splashes[1][3]);
   view.styleShown = 2;
   view.styleFlights.push(fly(3));
   tick(3, .22);
   tick(1, .49);
-  assert.equal(splashes.length, 6);
+  assert.equal(splashes.length, 5);
+});
+
+test('one natural double glug rises through five levels and falls lower for a loss', () => {
+  const { audio, splashes } = recordCues();
+  for (let level = 1; level <= 5; level++) audio.playPressure('gulp', level);
+  audio.context.currentTime = 3;
+  audio.playPressure('drain', 4);
+  assert.equal(cues.gulp, cues.drain);
+  assert.deepEqual(cues.gulp.cuts, [[0, .419]]);
+  assert.deepEqual(splashes.map(x => x[2]), [.21, .24, .27, .30, .335, .205]);
+  assert.deepEqual(splashes.map(x => x[3]), [.87, .976, 1.095, 1.23, 1.38, .70]);
+  for (let i = 1; i < 5; i++) {
+    assert.ok(splashes[i][1] > splashes[i - 1][1] + .32 / splashes[i - 1][3]);
+  }
 });
 
 test('one comet and bloom follow both transfer speeds, interrupted flights never bloom', () => {
@@ -214,13 +279,95 @@ test('one comet and bloom follow both transfer speeds, interrupted flights never
   }
 });
 
+test('a real one-level pressure loss drains once, unlike a delayed Wild discharge or a reset', () => {
+  const { audio, splashes } = recordCues();
+  const view = { styleShown: 4, styleFlights: [],
+    onPressure: (kind, charge) => audio.playPressure(kind, charge) };
+  const tick = charge => PoolView.prototype.updateStyleFlights.call(view, { charge }, .016);
+  tick(4);
+  tick(3);
+  tick(3);
+  tick(5);
+  view.styleShown = 3;
+  tick(2);
+  view.previousPressure = view.styleShown = 0;
+  tick(0);
+  assert.deepEqual(splashes.map(x => x[0]), ['drain']);
+});
+
+test('steam uses one sustained pair of voices, follows vent power and stops when the meter cools', () => {
+  const audio = new MergeAudio();
+  audio.buffers.set('pipes', {});
+  const sources = [];
+  audio.context = {
+    state: 'running', currentTime: 0,
+    createBufferSource() {
+      const source = { connect: gain => gain, start() {}, stop() { this.stopped = true; }, disconnect() {} };
+      sources.push(source);
+      return source;
+    },
+    createGain: () => ({ connect() {}, disconnect() {}, gain: {
+      setTargetAtTime(target, time, smoothing) { this.target = target; this.smoothing = smoothing; },
+    } }),
+  };
+  const steam = (steam, hot) => audio.updateSteam({ steam, hot, boiling: 1 });
+  steam(0, 0);
+  assert.equal(sources.length, 0);
+  steam(.2, 0);
+  const pipe = audio.pipes.get('pipe').level, hiss = audio.pipes.get('hiss').level;
+  const low = pipe.target, quiet = hiss.target;
+  assert.ok(Math.abs(20 * Math.log10(low / .042) + 5) < .01);
+  assert.ok(Math.abs(20 * Math.log10(quiet / (.2 * .072)) + 5) < .01);
+  steam(.83, 0);
+  assert.ok(hiss.target > quiet && pipe.target === low);
+  assert.ok(Math.abs(hiss.target - .105) < .001);
+  assert.equal(hiss.smoothing, .020);
+  assert.equal(pipe.smoothing, .035);
+  const puff = hiss.target;
+  steam(.83, 1);
+  assert.ok(hiss.target > puff && pipe.target > low);
+  assert.ok(Math.abs(hiss.target - .16) < .001);
+  assert.ok(Math.abs(20 * Math.log10(pipe.target / .086) + 5) < .01);
+  steam(1.38, 1);
+  assert.ok(hiss.target > .20 && hiss.target <= .21);
+  steam(.2, 0);
+  assert.equal(hiss.target, quiet);
+  assert.equal(sources.length, 2);
+  assert.ok(sources.every(node => node.loop && node.loopEnd > node.loopStart));
+  audio.updateSteam(null);
+  assert.ok(sources.every(node => node.stopped));
+  for (const source of sources) source.onended();
+  assert.equal(audio.active.size, 0);
+  steam(1, 1);
+  audio.setMuted(true);
+  steam(1, 1);
+  assert.equal(sources.length, 4);
+  assert.equal(audio.pipes.size, 0);
+  assert.ok(sources.every(node => node.stopped));
+});
+
+test('visible steam survives drain and Wild recoil but never a reset or game over', () => {
+  const frames = [];
+  const view = {
+    styleTime: 0, styleAura: [], transfer: { clock: {} },
+    updateStyleFlights() {}, gauge: { draw: () => ({ steam: .6 }) },
+    onSteam: state => frames.push(state?.steam ?? 0),
+  };
+  for (const charge of [4, 3, 5, 2, 0, 5]) {
+    view.styleShown = charge;
+    PoolView.prototype.updateStyle.call(view, { charge, phase: frames.length === 5 ? 'gameover' : 'ready' }, .016);
+  }
+  assert.deepEqual(frames, [.6, .6, .6, .6, 0, 0]);
+});
+
 test('only the merge using the discharged Wild launch ID gets a suction burst', () => {
   const { audio, splashes } = recordCues();
   audio.playMerges([1, 2, 3].map(id => ({ value: 4, sources: [{ id }, { id: id + 20 }] })), 22);
   assert.equal(splashes.filter(x => x[0] === 'suction').length, 1);
   audio.setMuted(true);
   const before = splashes.length;
-  audio.updatePull(.8);
+  audio.playReaction('nearMiss');
+  audio.updateShooter({ ghost: true }, 1, false);
   audio.playPressure('gulp', 5);
   audio.updateTransfer({ seen: {}, active: true, age: .21 });
   audio.playMerges([{ value: 4, sources: [{ id: 22 }] }], 22);
@@ -231,11 +378,12 @@ test('cancellation stops actual pressure and shortened transfer nodes, even on a
   const audio = new MergeAudio();
   const nodes = [];
   audio.buffers.set('liquid', {});
+  audio.buffers.set('pipes', {});
   audio.context = {
     currentTime: 0, state: 'running',
     createBufferSource() {
       const source = { connect: gain => gain, playbackRate: {},
-        start(time, offset, duration) { this.duration = duration; },
+        start(time, offset, duration) { this.time = time; this.duration = duration; },
         stop(time) { this.stopAt = time ?? 0; } };
       nodes.push(source);
       return source;
@@ -245,10 +393,16 @@ test('cancellation stops actual pressure and shortened transfer nodes, even on a
     } }),
   };
   audio.playPressure('flight', 5);
-  audio.playPressure('gulp', 5);
+  for (let i = 1; i <= 5; i++) audio.playPressure('gulp', i);
+  const gulps = nodes.slice(1, 6);
+  assert.ok(gulps.every(node => node.stopAt == null));
+  for (let i = 1; i < gulps.length; i++) {
+    assert.ok(gulps[i].time - gulps[i - 1].time > .17);
+    assert.ok(gulps[i].playbackRate.value > gulps[i - 1].playbackRate.value);
+  }
   audio.context.currentTime = .02;
   audio.playPressure('cancel');
-  assert.equal(nodes.length, 3);
+  assert.equal(nodes.length, 6);
   assert.ok(nodes.every(n => n.stopAt <= .03));
   const clock = { active: true, quick: true, seen: {}, age: .22 };
   audio.updateTransfer(clock);
@@ -257,8 +411,8 @@ test('cancellation stops actual pressure and shortened transfer nodes, even on a
   audio.playLaunch(.9);
   assert.ok(nodes.at(-1).stopAt <= .09);
   audio.updateTransfer({ ...clock, age: transferTiming.end, active: false });
-  assert.equal(nodes.length, 4);
-  audio.updatePull(.7);
+  assert.equal(nodes.length, 7);
+  audio.playReaction('nearMiss');
   audio.stop();
   assert.equal(nodes.at(-1).stopAt, 0);
   assert.equal(audio.active.size, 0);

@@ -44,6 +44,8 @@ class AimSimulation extends PoolGame {
 }
 
 export const aimDotSpacing = .29;
+export const aimDotHeight = .059;
+export const aimPowerHue = power => .56 - power * .51;
 export const aimLeadDistance = 4.35;
 export const aimContactReach = 4.95;
 export const aimOutgoingDistance = 1.35;

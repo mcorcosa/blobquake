@@ -13,17 +13,24 @@ export const recordings = {
   merge: new URL('./sounds/07-Rising-glugs.wav', import.meta.url),
   surge: new URL('./sounds/Ultimate-surge.wav', import.meta.url),
   liquid: new URL('./sounds/Pressure-wild.wav', import.meta.url),
+  pipes: new URL('./sounds/Meter-pipes.wav', import.meta.url),
 };
 
 // Offsets are relative to the audition cuts documented in sounds/CREDITS.md.
 // [start, end, optional gain correction]. One glug anchors the melody
 // so the pitch of each successive note depends only on the playback rate.
 const glug = { clip: 'merge', cuts: [[.521, .627]] };
+const meterGlug = { clip: 'pipes', cuts: [[0, .419]], attack: 0, fade: 0 };
 export const cues = {
-  pull: { clip: 'liquid', cuts: [[0, .24]] },
+  spawn: { clip: 'liquid', cuts: [[3.56, 3.76]] },
+  ghost: { clip: 'liquid', cuts: [[3.78, 3.965]] },
+  rumble: { clip: 'liquid', cuts: [[3.99, 4.49]] },
+  nearMiss: { clip: 'liquid', cuts: [[4.51, 4.7]] },
   flight: { clip: 'liquid', cuts: [[.27, .73]] },
-  gulp: { clip: 'liquid', cuts: [[.76, .94]] },
-  full: { clip: 'liquid', cuts: [[.97, 1.65]] },
+  gulp: meterGlug,
+  drain: meterGlug,
+  pipe: { clip: 'pipes', cuts: [[.90, 2.30]] },
+  hiss: { clip: 'pipes', cuts: [[2.46, 3.86]] },
   comet: { clip: 'liquid', cuts: [[1.68, 2.70], [2.4, 2.68]] },
   bloom: { clip: 'liquid', cuts: [[2.73, 3.19]] },
   suction: { clip: 'liquid', cuts: [[3.22, 3.54]] },

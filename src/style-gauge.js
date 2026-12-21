@@ -195,7 +195,9 @@ export function createStyleGauge(host) {
     if (charge === target && time - last < .032) return;
     target = charge;
     last = time;
-    elbows.animate(motion(charge, time), dial);
+    const state = motion(charge, time);
+    state.steam = elbows.animate(state, dial);
+    return state;
   }
   return { draw, resize(layout) { last = -1; return elbows.resize(layout); } };
 }

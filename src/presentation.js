@@ -4,12 +4,12 @@ import { config, radiusFor, fullCharge } from './game.js';
 import { createStyleGauge } from './style-gauge.js';
 import { fitTwinElbows } from './twin-elbows.js';
 import { createWildTransfer } from './wild-transfer.js';
-import { visualReward, layoutMergeAwards } from './feedback.js';
+import { visualReward, layoutMergeAwards, mergeLightProfile } from './feedback.js';
 import { evolution, maxEvolution } from './roster.js';
 import { createBlobMesh, disposeBlobMesh, updateBlobFace, uprightOrientation, blobLighting, likelyBlobSkins, prepareBlobSkin, availableBlobPreparationStage } from './blobs.js';
 import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, registerMergeRecoil, registerNearMiss, updateJellyMotion } from './jelly-motion.js';
 import { updateGelUniforms } from './gel-deform.js';
-import { predictShotTrace, sampleAimPath, aimDotLimit } from './aim-prediction.js';
+import { predictShotTrace, sampleAimPath, aimDotLimit, aimDotHeight, aimPowerHue } from './aim-prediction.js';
 import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from './spectacle.js';
 import { getArena, fitsArena, boundaryAt } from './arenas.js';
 import { HavocEffects, impactStarGeometry } from './havoc.js';
@@ -735,6 +735,7 @@ export class PoolView {
         for(const state of [pa,pb]) if(!(state.nearMissFor>0)) {
           registerNearMiss(state.motion);state.nearMissFor=.42;
         }
+        this.onReaction?.('nearMiss');
       }
     }
   }
@@ -817,7 +818,7 @@ export class PoolView {
     }
   }
 
-  syncBalls(game, aim, aiming, dt) {
+  syncBalls(game, aim, aiming, dt, candidate) {
     const { balls } = game;
     this.faceNeeds.clear();this.idleValues.clear();
     const wildId = this.transfer.clock.revealing ? null : game.wildBall?.id;
@@ -834,7 +835,8 @@ export class PoolView {
       const shooter=game.currentId===ball.id&&aiming;
       const physicalReaction=ball.reactionFor>0||flinch;
       const targeted=aiming&&aim&&this.aimCache?.targetId===ball.id&&!shooter;
-      const threat=updateAimThreat(state.threat,dt,targeted?aim.power:null,physicalReaction||shooter);
+      const ratio=targeted&&candidate?candidate.radius/ball.radius:1;
+      const threat=updateAimThreat(state.threat,dt,targeted?aim.power:null,physicalReaction||shooter,ratio);
       const reaction = shooter ? 'aim' : ball.reactionFor > 0 ? ball.reaction :
         flinch ? 'surprise' : threat.face??(speed > 0 ? 'roll' : 'idle');
       if (!this.ballMeshes.has(ball.id)) this.ballMeshes.set(ball.id, this.createBallMeshes(ball.value,reaction));
@@ -1003,9 +1005,14 @@ export class PoolView {
   updateStyleFlights(game, dt) {
     // The score multiplier is always live. Only the pressure animation waits
     // for the earning lettering to arrive, and a discharge cancels stale rises.
+    // A missed shot spends one actual level. The delayed dial can lag
+    // behind it, especially when a Wild discharge returns from 5 to 2.
+    const lostLevel = this.previousPressure === game.charge + 1;
+    this.previousPressure = game.charge;
     if (!this.styleFlights.length || game.charge < this.styleShown ||
         game.charge < this.styleFlights.at(-1).charge) {
       if (this.styleFlights.length || game.charge < this.styleShown) this.onPressure?.('cancel');
+      if (lostLevel) this.onPressure?.('drain', game.charge);
       for (const flight of this.styleFlights) flight.node.remove();
       this.styleFlights = [];
       this.styleShown = game.charge;
@@ -1041,7 +1048,11 @@ export class PoolView {
   updateStyle(game, dt) {
     this.styleTime += dt;
     this.updateStyleFlights(game, dt);
-    this.gauge.draw(this.styleShown, this.styleTime, game.charge);
+    const state = this.gauge.draw(this.styleShown, this.styleTime, game.charge);
+    // Let the last visible wisps fade through a drain or Wild recoil.
+    // Clearing the board resets the target before the glass has settled.
+    if (game.phase === 'gameover' || !this.styleShown) this.onSteam?.(null);
+    else if (state) this.onSteam?.(state);
     const shooter = this.transfer.clock.revealing ? null : game.wildBall;
     for (const mesh of this.styleAura) mesh.visible = !!shooter;
     if (!shooter) return;
@@ -1078,7 +1089,7 @@ export class PoolView {
         if ((game.settings.arena?.id!=='classic' && game.settings.arena ? !fitsArena(game.settings.arena,ball.x,z,ball.radius) : z < -game.settings.halfLength + ball.radius) || game.balls.some(other => other !== ball &&
           Math.hypot(ball.x - other.x, z - other.z) < ball.radius + other.radius)) break;
         const dot = this.aimDots[i];
-        dot.position.set(ball.x, .059, z);
+        dot.position.set(ball.x, aimDotHeight, z);
         dot.material.color.set('#d8ffdf');
         dot.material.opacity = .43 * (1 - i * .07);
         dot.scale.setScalar(.76);
@@ -1099,11 +1110,11 @@ export class PoolView {
     const { dots } = this.aimCache;
     const power = aim.power;
     // Interpolate hue while keeping saturation vivid at intermediate pulls.
-    const color = this.aimColor.setHSL(.56 - power * .51, .96, .55, THREE.SRGBColorSpace);
+    const color = this.aimColor.setHSL(aimPowerHue(power), .96, .55, THREE.SRGBColorSpace);
     for (let i = 0; i < dots.length; i++) {
       const point = dots[i], dot = this.aimDots[i];
       const merge = point.kind === 'merge';
-      dot.position.set(point.x, merge ? .10 : point.outgoing ? .084 : .059, point.z);
+      dot.position.set(point.x, merge ? .10 : point.outgoing ? .084 : aimDotHeight, point.z);
       dot.material.color.copy(color).lerp(this.aimWhite, merge ? .56 : point.outgoing ? .30 : 0);
       dot.material.opacity = merge ? 1 : .72 + .28 * power;
       dot.scale.setScalar((.85 + .75 * power) * (merge ? 1.48 : point.outgoing ? .86 : 1));
@@ -1171,7 +1182,8 @@ export class PoolView {
   }
 
   lightMerge(event) {
-    const strength=Math.min(1,.26+.22*((event.chain??1)-1)+(event.ultimate?.35:0));
+    const strength=mergeLightProfile(event).board;
+    if(strength===0)return;
     this.chainLight=Math.max(this.chainLight,strength);
     const ripple=this.echoRipples[this.echoCursor++%this.echoRipples.length];
     ripple.age=0;ripple.strength=strength;
@@ -1191,9 +1203,10 @@ export class PoolView {
       if(ripple.age>=1.05) continue;
       ripple.age+=dt;
       const t=Math.min(1,ripple.age/1.05);
-      const scale=.62+t*1.23;
+      const scale=.62+t*(.58+.65*ripple.strength);
       ripple.node.style.transform='translate(-50%,-50%) scale('+scale+')';
-      ripple.node.style.opacity=String(Math.sin(Math.PI*t)*ripple.strength*.85);
+      ripple.node.style.opacity=t===1?'0':String(Math.sin(Math.PI*t)*ripple.strength*.85);
+      if(t===1)ripple.strength=0;
     }
   }
 
@@ -1366,11 +1379,13 @@ export class PoolView {
     this.fusions=[];this.fusionBridge.count=0;
     this.elasticRail?.clear();
     this.chainLight=0;
-    for(const ripple of this.echoRipples) {ripple.age=2;ripple.node.style.opacity='0';}
+    this.echoCursor=0;
+    for(const ripple of this.echoRipples) {ripple.age=2;ripple.strength=0;ripple.node.style.opacity='0';}
     this.updateChainLight(0);
     for (const flight of this.styleFlights) flight.node.remove();
     this.styleFlights = [];
     this.styleShown = 0;
+    this.previousPressure = 0;
     if (this.ghost) { this.retireBall(this.ghost); this.ghost = null; }
     this.cancelPreparation();
     this.faceNeeds.clear();this.idleValues.clear();
@@ -1482,6 +1497,23 @@ export class PoolView {
     effect.flash?.remove();
   }
 
+  updateLossFaces(dt) {
+    this.faceNeeds.clear();this.idleValues.clear();
+    for(const entry of this.loss.entries) {
+      const {mesh}=entry;
+      if(!mesh||this.loss.age>entry.start+entry.duration*.36||this.loss.age<entry.start-.24)continue;
+      const reaction='surprise';
+      if(!this.facePrepared(entry.value,reaction)) {
+        this.faceNeeds.set(`${entry.value}:${reaction}`,[entry.value,reaction]);
+        continue;
+      }
+      if(updateBlobFace(mesh,entry.value,reaction,dt,name=>this.facePrepared(entry.value,name))) {
+        const state=this.rollStates.get(entry.id);
+        if(state)entry.height=entry.scale.y*updateGelUniforms(mesh.uniforms,state.orientation,state.motion,mesh.samples,mesh.targetSamples,mesh.faceGeometryBlend);
+      }
+    }
+  }
+
   render(game, aim, dt, mergeEvents, aiming = Boolean(aim), candidate = game.launchCandidate()) {
     this.setTablePitch(game.ultimateTipAngle);
     if(!this.loss.active)this.trackMotion(game.balls);
@@ -1502,10 +1534,11 @@ export class PoolView {
     }
     this.transfer.update(game, dt, aiming || Boolean(aim));
     this.updateAim(game, aim, dt, candidate);
-    if(!this.loss.active)this.syncBalls(game, aim, aiming, dt);
+    if(!this.loss.active)this.syncBalls(game, aim, aiming, dt, candidate);
     if(game.phase==='gameover') {
       if(!this.loss.active)this.loss.begin(game,this.ballMeshes);
       if(!this.loss.complete) {
+        this.updateLossFaces(dt);
         this.loss.update(dt);
         if(this.loss.complete)this.groundBlobs.clear();
         else this.groundBlobs.sync(this.ballMeshes.values());
@@ -1529,6 +1562,6 @@ export class PoolView {
     this.renderer.render(this.scene, this.camera);
     for(const mesh of warm) {this.scene.remove(mesh);this.disposeWarmMesh(mesh);}
     this.releaseRetiredBalls(this.ballMeshes.size===0);
-    if(!this.loss.active)this.schedulePreparation(game,aiming);
+    if(!this.loss.active||!this.loss.complete&&this.faceNeeds.size)this.schedulePreparation(game,aiming);
   }
 }

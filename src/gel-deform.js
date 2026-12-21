@@ -44,15 +44,19 @@ export const faceBlendFragmentShader = `
   uniform sampler2D faceNextMap;
   uniform sampler2D faceNextSurface;
   uniform float faceSkinMix;
+  uniform float faceDissolve;
+  uniform vec3 liquidTint;
   vec4 faceColorSample(sampler2D original, vec2 at) {
     vec4 from=texture2D(original,at);
-    if(faceSkinMix <= .00001) return from;
-    return mix(from,texture2D(faceNextMap,at),faceSkinMix);
+    if(faceSkinMix > .00001)from=mix(from,texture2D(faceNextMap,at),faceSkinMix);
+    if(faceDissolve > .00001)from.rgb=mix(from.rgb,liquidTint,faceDissolve);
+    return from;
   }
   vec4 faceSurfaceSample(sampler2D original, vec2 at) {
     vec4 from=texture2D(original,at);
-    if(faceSkinMix <= .00001) return from;
-    return mix(from,texture2D(faceNextSurface,at),faceSkinMix);
+    if(faceSkinMix > .00001)from=mix(from,texture2D(faceNextSurface,at),faceSkinMix);
+    if(faceDissolve > .00001)from=mix(from,vec4(1.,.051,1.,1.),faceDissolve);
+    return from;
   }
 `;
 
@@ -186,6 +190,6 @@ export function gelPhysicalMaterial(base, uniforms) {
       .replace('#include <lights_physical_fragment>',chunks.lights_physical_fragment.replace('texture2D( clearcoatMap, vClearcoatMapUv )','faceSurfaceSample( clearcoatMap, vClearcoatMapUv )').replace('texture2D( clearcoatRoughnessMap, vClearcoatRoughnessMapUv )','faceSurfaceSample( clearcoatRoughnessMap, vClearcoatRoughnessMapUv )'))
       .replace('#include <transmission_fragment>',chunks.transmission_fragment.replace('texture2D( transmissionMap, vTransmissionMapUv )','faceSurfaceSample( transmissionMap, vTransmissionMapUv )'));
   };
-  material.customProgramCacheKey = () => 'blobquake-round-gel-living-aim-3';
+  material.customProgramCacheKey = () => 'blobquake-round-gel-living-aim-loss-4';
   return material;
 }

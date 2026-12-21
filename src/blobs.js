@@ -526,7 +526,8 @@ export function createBlobMesh(value, reaction = 'idle') {
   const rolling = new THREE.Group();
   const skin = skinTextures(value,reaction);
   const uniforms = {...newGelUniforms(),faceNextMap:{value:skin.map},faceNextSurface:{value:skin.surfaceMap},
-    faceSkinMix:{value:0},faceMorphGeometry:{value:null},faceMorphRows:{value:0},faceGeometryMix:{value:0}};
+    faceSkinMix:{value:0},faceMorphGeometry:{value:null},faceMorphRows:{value:0},faceGeometryMix:{value:0},
+    faceDissolve:{value:0},liquidTint:{value:new THREE.Color(evolution(value).color).multiplyScalar(.88)}};
   const material = gelPhysicalMaterial(bodyMaterial(value,reaction), uniforms);
   const sheenSkin = sheenMaterial(value,reaction).clone();
   // ShaderMaterial.clone clones texture uniforms too. Use the same cached map

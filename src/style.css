@@ -162,6 +162,19 @@ body { margin: 0; min-height: 100dvh; display: grid; place-items: center; oversc
 .canvas-host canvas { cursor: grab; outline: none; }
 .canvas-host canvas.dragging { cursor: grabbing; }
 .canvas-host canvas.moving { cursor: default; }
+.pull-joystick { position: fixed; z-index: 4; pointer-events: none; overflow: visible;
+  transform: translate(-50%, -50%); --pull-color: #cce7ef; }
+.pull-joystick[hidden] { display: none; }
+.pull-joystick-disc { fill: #b6e0e9; fill-opacity: .035; }
+.pull-joystick-rim { fill: none; stroke: #d3edf2; stroke-width: 1.35; stroke-opacity: .54; }
+.pull-joystick-track { fill: none; stroke: #cfeaf2; stroke-width: 3; stroke-opacity: .12; }
+.pull-joystick-arc { fill: none; stroke: var(--pull-color); stroke-width: 3.35; stroke-linecap: round; opacity: 0; }
+.pull-joystick.has-power .pull-joystick-arc { opacity: .94; }
+.pull-joystick-stem { stroke: var(--pull-color); stroke-width: 1.6; stroke-opacity: .72; stroke-linecap: round; }
+.pull-joystick-origin { fill: #172539; fill-opacity: .22; stroke: #d8f4f4; stroke-width: 1.05; stroke-opacity: .85; }
+.pull-joystick-center { fill: #e4faff; fill-opacity: .80; }
+.pull-joystick-thumb > circle:first-child { fill: var(--pull-color); fill-opacity: .15; stroke: var(--pull-color); stroke-width: 2; stroke-opacity: .92; }
+.pull-joystick-thumb > circle:last-child { fill: var(--pull-color); fill-opacity: .78; }
 .merge-score {
   position: absolute; pointer-events: none; z-index: 2; transform: translate(-50%, -50%); color: #fff4ad;
   font-size: calc(clamp(23px, 5.7vw, 29px) + var(--reward-size, 0px)); font-weight: 900; line-height: 1; white-space: nowrap;

@@ -8,6 +8,7 @@ import { ProgressionUI } from './progression-ui.js';
 import { getArena } from './arenas.js';
 import { nextPortraitSize, trackerWeight } from './hud-size.js';
 import { createScoreOdometer } from './score-reels.js';
+import { createPullJoystick, joystickRadius, measurePull, shotFromPull, pullColor } from './pull-joystick.js';
 
 let storage;
 try { storage = window.localStorage; } catch {}
@@ -31,9 +32,12 @@ const restart = document.querySelector('#restart');
 const soundToggle = document.querySelector('#sound-toggle');
 const host = document.querySelector('#canvas-host');
 const view = new PoolView(host,getArena(progression.selectedTable));
+const joystick = createPullJoystick();
 game.onVisualCushion = ball => view.noteCushion(ball);
 const audio = new MergeAudio();
 view.onPressure = (kind, charge) => audio.playPressure(kind, charge);
+view.onSteam = state => audio.updateSteam(state);
+view.onReaction = kind => audio.playReaction(kind);
 const trackerCells = roster.map(entry => {
   const cell = document.createElement('div');
   cell.className = 'tracker-cell';
@@ -143,27 +147,32 @@ function syncNextSize() {
   nextBall.style.setProperty('--next-padding-bottom',`${size.bottomPadding}px`);
 }
 
-function updateDrag(event) {
-  const target = view.worldPoint(event.clientX, event.clientY);
-  if (!target) return;
-  const dx = drag.start.x - target.x;
-  const dz = drag.start.z - target.z;
-  const distance = Math.hypot(dx, dz);
-  aim = distance >= config.minPullDistance ? {
-    dx: dx / distance,
-    dz: dz / distance,
-    power: Math.min(distance / config.maxPullDistance, 1),
-  } : null;
-  powerFill.style.width = `${(aim?.power ?? 0) * 100}%`;
+function updateShotAim(candidate, force=false) {
+  if (!drag) return;
+  const prior = drag.candidate;
+  drag.candidate = candidate;
+  if (!candidate || !drag.pull?.power) { aim = null; return; }
+  if (force || !aim || prior?.x !== candidate.x || prior?.z !== candidate.z) {
+    aim = shotFromPull(view.camera, drag.width, drag.height, candidate, drag.pull);
+  }
+}
+
+function updateDrag(event, candidate=drag.candidate) {
+  drag.pull = measurePull(drag.center, event.clientX, event.clientY, drag.radius);
+  joystick.update(drag.pull);
+  powerFill.style.width = `${drag.pull.power * 100}%`;
+  powerFill.style.backgroundColor = drag.pull.power ? pullColor(drag.pull.power) : '';
+  updateShotAim(candidate, true);
 }
 
 function clearDrag() {
-  audio.updatePull(0);
   const pointerId = drag?.id;
   drag = null;
   aim = null;
   if (pointerId !== undefined && view.canvas.hasPointerCapture(pointerId)) view.canvas.releasePointerCapture(pointerId);
   powerFill.style.width = '0%';
+  powerFill.style.backgroundColor = '';
+  joystick.hide();
   view.canvas.classList.remove('dragging');
 }
 
@@ -171,27 +180,28 @@ view.onResize = ()=>{clearDrag();syncNextSize();};
 window.addEventListener('resize', clearDrag);
 
 view.canvas.addEventListener('pointerdown', event => {
-  if (drag || event.button !== 0 || !game.launchCandidate()) return;
+  if (drag || event.button !== 0) return;
+  const candidate = game.launchCandidate();
+  if (!candidate) return;
   audio.unlock();
-  const start = view.worldPoint(event.clientX, event.clientY);
-  if (!start) return;
   event.preventDefault();
-  drag = { id: event.pointerId, start };
+  const rect = view.canvas.getBoundingClientRect();
+  const center = { x: event.clientX, y: event.clientY };
+  const radius = joystickRadius(rect.width, rect.height);
+  drag = { id: event.pointerId, center, radius, width: rect.width, height: rect.height, candidate, pull: null };
+  joystick.show(center, radius);
   view.canvas.setPointerCapture(event.pointerId);
   view.canvas.classList.add('dragging');
 });
 
 view.canvas.addEventListener('pointermove', event => {
-  if (drag?.id === event.pointerId) {
-    updateDrag(event);
-    audio.updatePull(aim?.power ?? 0);
-  }
+  if (drag?.id === event.pointerId) updateDrag(event);
 });
 
 view.canvas.addEventListener('pointerup', event => {
   if (drag?.id !== event.pointerId) return;
   audio.unlock();
-  updateDrag(event);
+  updateDrag(event, game.launchCandidate());
   const wasMoving = game.phase === 'moving';
   if (aim && game.shoot(aim.dx, aim.dz, aim.power)) {
     view.recordLaunch(game.balls.find(ball => ball.id === game.launchId),aim);
@@ -260,6 +270,9 @@ function animate(now) {
   }
 
   const candidate = game.launchCandidate();
+  // A held flow gesture survives settlement or a temporary blocked position.
+  // Reproject only if its actual launch candidate changes, with the same pull.
+  updateShotAim(candidate);
   syncHud(candidate);
   odometer.update(elapsed);
   const mergeEvents = game.mergeEvents.splice(0).map(event => ({ ...event, chain: ++mergeChain }));
@@ -272,6 +285,7 @@ function animate(now) {
     if (game.phase === 'moving') audio.updateRoll(game.balls);
   }
   view.render(game, aim, elapsed, mergeEvents, Boolean(drag), candidate);
+  audio.updateShooter(candidate, game.shotCount, game.phase === 'ready' && game.charge === fullCharge);
   audio.updateTransfer(view.transfer.clock);
   requestAnimationFrame(animate);
 }

@@ -3,6 +3,19 @@ export function mergeStrength(value) {
   return Math.min(1, Math.max(0, (Math.log2(value) - 2) / 5));
 }
 
+// Whole-board light is an escalation reward. Ordinary first and second small
+// merges keep their local splash, while high tiers and longer chains can light
+// the arena and Echo backdrop. The Ultimate retains its full presentation.
+export function mergeLightProfile({value,ultimate=false,chain=1}) {
+  if(ultimate)return {board:1,pool:.98,poolRadius:1.9,poolPadding:.3};
+  const tier=Math.max(0,Math.log2(value)-2);
+  const size=Math.min(1,tier/5);
+  const board=tier>=3?.15+.105*(tier-3):0;
+  const chainLight=.16*Math.min(3,Math.max(0,chain-2));
+  return {board:Math.min(.86,board+chainLight),pool:.38+.62*size,
+    poolRadius:1.22+.48*size,poolPadding:.10+.20*size};
+}
+
 export function visualReward(value, ultimate = false, chain = 1) {
   const flourish = Math.min(1, Math.max(0, (chain - 1) / 3));
   if (ultimate === true) return {
