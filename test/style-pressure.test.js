@@ -56,12 +56,14 @@ test('one bank credit per shot, plus one per extra merge, capped for the NEXT la
   for (let i = 0; i < 60 && !game.mergeEvents.length; i++) game.step();
   assert.equal(game.charge, 4);
   assert.equal(game.score, 6);
+  assert.deepEqual(game.mergeEvents[0].styleGain,{charge:4,kind:"bank"});
   // A subsequent pair and its follow-up merge still use the original ×1.6.
   game.balls.push(game.createBall(4, -1, -3), game.createBall(4, -1.6, -3), game.createBall(8, -1.3, -2.2));
   game.step();
   assert.equal(game.charge, 5);
   assert.equal(game.wildBall, undefined);
   assert.deepEqual(game.mergeEvents.map(e => e.award), [6, 13, 26]);
+  assert.deepEqual(game.mergeEvents.map(e=>e.styleGain),[{charge:4,kind:"bank"},{charge:5,kind:"chain"},undefined]);
   settle(game);
   assert.equal(game.wildBall,game.currentBall);
   assert.ok(game.shoot(0, -1, .5));

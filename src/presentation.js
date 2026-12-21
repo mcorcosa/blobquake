@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { config, radiusFor } from './game.js';
+import { config, radiusFor, fullCharge } from './game.js';
 import { createStyleGauge } from './style-gauge.js';
 import { fitTwinElbows } from './twin-elbows.js';
 import { createWildTransfer } from './wild-transfer.js';
 import { visualReward, layoutMergeAwards } from './feedback.js';
 import { evolution, maxEvolution } from './roster.js';
 import { createBlobMesh, disposeBlobMesh, updateBlobFace, uprightOrientation, blobLighting, likelyBlobSkins, prepareBlobSkin, availableBlobPreparationStage } from './blobs.js';
-import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, registerMergeRecoil, updateJellyMotion } from './jelly-motion.js';
+import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, registerMergeRecoil, registerNearMiss, updateJellyMotion } from './jelly-motion.js';
 import { updateGelUniforms } from './gel-deform.js';
 import { predictShot, sampleAimPath, aimDotLimit } from './aim-prediction.js';
 import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from './spectacle.js';
 import { getArena, fitsArena, boundaryAt } from './arenas.js';
 import { HavocEffects, impactStarGeometry } from './havoc.js';
 import { GroundBlobEffects } from './ground-blobs.js';
+import { ElasticCushion, createFusionBridge, fusionPose, fusionDuration, fusionBurstDelay, sweptNearMiss } from './liquid-presentation.js';
 
 const tableStyle = Object.freeze({
   surround: .64,
@@ -347,11 +348,27 @@ export class PoolView {
     this.gaugeNode = host.querySelector('.style-gauge');
     this.transfer = createWildTransfer(host);
     this.styleTime = 0;
+    this.styleFlights = [];
+    this.styleShown = 0;
+    this.ghost = null;
 
     this.plane = new THREE.PlaneGeometry(1, 1);
     this.particleGeometry = new THREE.SphereGeometry(1, 9, 6);
     this.sparkGeometry = impactStarGeometry();
     this.havoc = new HavocEffects(this.arenaRoot,this.sparkGeometry);
+    this.fusionBridge = createFusionBridge();
+    this.arenaRoot.add(this.fusionBridge);
+    this.fusions = [];
+    this.fusionDummy = new THREE.Object3D();
+    this.fusionTint = new THREE.Color();
+    this.fusionLight = new THREE.Color();
+    this.chainLight = 0;
+    this.echoCursor = 0;
+    this.echoRipples = Array.from({length:3},()=>{
+      const node=document.createElement('div');node.className='echo-ripple';
+      node.setAttribute('aria-hidden','true');this.host.prepend(node);
+      return {node,age:2,strength:0};
+    });
     this.effectRingGeometry = new THREE.RingGeometry(.965, 1, 56);
     this.ultimateRingGeometry = new THREE.RingGeometry(.96, 1, 76);
     this.arenaClip = [
@@ -431,6 +448,7 @@ export class PoolView {
     const fill = new THREE.DirectionalLight(0x9deaf8, .68);
     fill.position.set(5, 5, 7);
     this.scene.add(fill);
+    this.chainFill=fill;
     const rim = new THREE.DirectionalLight(0xa6e8ff, 1.18);
     rim.position.set(5, 7, -8);
     this.scene.add(rim);
@@ -456,11 +474,9 @@ export class PoolView {
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.011;
     this.arenaRoot.add(floor);
-
-    for (const sign of [-1, 1]) {
-      box(this.arenaRoot, .16, .28, length, .065, '#7540f5', sign * (halfWidth + .08), .12, 0);
-      box(this.arenaRoot, width + .26, .28, .16, .065, '#7540f5', 0, .12, sign * (halfLength + .08));
-    }
+    this.floorMaterial=floor.material;
+    const classicProfile=railProfile.map(([offset,y])=>[offset*.16/.28,y*.88]);
+    this.addElasticRail(this.arena,classicProfile);
 
     const inlayGeometry = new THREE.BoxGeometry(.09, .018, .028);
     const inlayMaterial = new THREE.MeshStandardMaterial({ color: '#d8badd', roughness: .38, metalness: .24 });
@@ -491,6 +507,7 @@ export class PoolView {
     }
     this.arena=arena;
     this.havoc.setArena(arena);
+    this.jellyEffects.arena=arena;
     const before=new Set(this.arenaRoot.children);
     if(arena.id==='classic') this.addTable(); else this.addShapedTable(arena);
     this.tableMeshes=this.arenaRoot.children.filter(mesh=>!before.has(mesh));
@@ -515,9 +532,8 @@ export class PoolView {
     const floor=new THREE.Mesh(floorGeometry,new THREE.MeshBasicMaterial({map:this.feltTexture,stencilWrite:true,stencilRef:1,
       stencilFunc:THREE.AlwaysStencilFunc,stencilZPass:THREE.ReplaceStencilOp}));
     floor.rotation.x=-Math.PI/2;floor.position.y=.011;floor.renderOrder=-2;this.arenaRoot.add(floor);
-    const rail=new THREE.Mesh(shapedRail(arena,railProfile),
-      new THREE.MeshPhysicalMaterial({color:'#7540f5',roughness:.25,metalness:.08,clearcoat:.9,clearcoatRoughness:.17,side:THREE.DoubleSide}));
-    this.arenaRoot.add(rail);
+    this.floorMaterial=floor.material;
+    this.addElasticRail(arena,railProfile);
     const rim=new THREE.Mesh(shapedRail(arena,rimProfile),
       new THREE.MeshStandardMaterial({color:'#491665',roughness:.36,side:THREE.DoubleSide}));
     this.arenaRoot.add(rim);
@@ -532,6 +548,19 @@ export class PoolView {
       marker.position.set(p.x-p.edge.nx*.15,.30,p.z-p.edge.nz*.15);marker.rotation.y=Math.PI/4;this.arenaRoot.add(marker);
     }
     for(const o of arena.obstacles) this.addObstacle(o);
+  }
+
+  addElasticRail(arena,profile) {
+    this.elasticRail=new ElasticCushion(arena,profile);
+    const rail=new THREE.Mesh(this.elasticRail.geometry,new THREE.MeshPhysicalMaterial({color:'#7540f5',
+      roughness:.25,metalness:.08,clearcoat:.9,clearcoatRoughness:.17,side:THREE.DoubleSide}));
+    this.arenaRoot.add(rail);
+  }
+
+  noteCushion(ball) {
+    const wall=boundaryAt(this.arena,ball.x,ball.z);
+    const speed=Math.abs(ball.vx*wall.nx+ball.vz*wall.nz);
+    this.elasticRail?.impact(ball.x-wall.nx*ball.radius,ball.z-wall.nz*ball.radius,Math.min(1,speed/7));
   }
 
   addObstacle(o) {
@@ -704,7 +733,23 @@ export class PoolView {
     return { root, ...creature, shadow, caustic };
   }
 
-  trackMotion(balls) {
+  detectNearMisses(balls) {
+    for (let i=0;i<balls.length;i++) {
+      const a=balls[i],pa=this.rollStates.get(a.id);
+      if(!pa||a.reactionFor>0) continue;
+      for(let j=i+1;j<balls.length;j++) {
+        const b=balls[j],pb=this.rollStates.get(b.id);
+        if(!pb||b.reactionFor>0||(pa.nearMissFor>0&&pb.nearMissFor>0)) continue;
+        if(!sweptNearMiss(a,b,pa,pb)) continue;
+        for(const state of [pa,pb]) if(!(state.nearMissFor>0)) {
+          registerNearMiss(state.motion);state.nearMissFor=.42;
+        }
+      }
+    }
+  }
+
+  trackMotion(balls,physicsStep=false) {
+    if(physicsStep) this.detectNearMisses(balls);
     const live = new Set(balls.map(ball => ball.id));
     for (const id of this.rollStates.keys()) {
       if (!live.has(id)) this.rollStates.delete(id);
@@ -718,6 +763,7 @@ export class PoolView {
           trail: newTrailState(ball.x, ball.z, ball.id, ball.value), gelDirty: true };
         this.rollStates.set(ball.id, state);
       }
+      if(physicsStep) state.nearMissFor=Math.max(0,(state.nearMissFor??0)-config.fixedStep);
       const waveHit = ball.reaction === 'terror' && (state.reaction !== 'terror' || ball.reactionFor > state.reactionFor + .001);
       const impact = registerJellyImpact(state.motion, state.vx, state.vz, ball, waveHit);
       if (impact > 0) {
@@ -791,17 +837,20 @@ export class PoolView {
     }
     for (const ball of balls) {
       const speed = Math.hypot(ball.vx, ball.vz);
+      const state = this.rollStates.get(ball.id);
+      const flinch=state.nearMissFor>.15 && availableBlobPreparationStage(ball.value,'surprise')>=2;
       const reaction = game.currentId === ball.id && aiming ? 'aim' :
-        ball.reactionFor > 0 ? ball.reaction : speed > 0 ? 'roll' : 'idle';
+        ball.reactionFor > 0 ? ball.reaction : flinch ? 'surprise' : speed > 0 ? 'roll' : 'idle';
       if (!this.ballMeshes.has(ball.id)) this.ballMeshes.set(ball.id, this.createBallMeshes(ball.value,reaction));
       const meshes = this.ballMeshes.get(ball.id);
       const { root, rolling, shadow, caustic } = meshes;
       const effect = this.effects.find(effect => effect.event.id === ball.id);
       const phase = effect ? Math.min(1, effect.age / effect.reward.growthDuration) : 1;
       const eased = phase * phase * (3 - 2 * phase);
-      const radius = effect ? THREE.MathUtils.lerp(effect.event.previousRadius, ball.radius, eased) : ball.radius;
+      const growth = effect ? THREE.MathUtils.lerp(effect.event.previousRadius, ball.radius, eased) : ball.radius;
+      const reveal=effect?.event.sources ? fusionPose(effect.age).resultScale : 1;
+      const radius = growth*(.12+.88*reveal);
       const lighting=blobLighting(radius);
-      const state = this.rollStates.get(ball.id);
       const expressionChanged = updateBlobFace(meshes, ball.value, reaction);
       if(effect && !state.mergeRecoilApplied) {
         state.mergeRecoilApplied=true;
@@ -867,9 +916,126 @@ export class PoolView {
     }
   }
 
+  prepareGhost(value) {
+    if (this.ghost?.value === value) return;
+    if (this.ghost) this.retireBall(this.ghost);
+    const ghost = this.createBallMeshes(value, 'idle');
+    ghost.value = value;
+    ghost.face.material.transparent = true;
+    ghost.face.material.depthWrite = false;
+    ghost.face.renderOrder = 2;
+    ghost.sheen.renderOrder = 3;
+    ghost.motion = newJellyMotion();
+    ghost.root.visible = false;
+    this.ghost = ghost;
+  }
+
+  syncGhost(game, candidate, aim, dt) {
+    if (!candidate?.ghost) {
+      if (this.ghost) this.ghost.root.visible = false;
+      if (!this.ghost && candidate && candidate.value === game.nextValue) {
+        // The opening skin is already cached by the real shooter. Warm the
+        // transparent program with zero-range geometry before interaction.
+        this.prepareGhost(game.nextValue);
+        const group = new THREE.Group();
+        for (const original of [this.ghost.face, this.ghost.sheen]) {
+          const mesh = new THREE.Mesh(original.geometry.clone(), original.material);
+          mesh.geometry.setDrawRange(0,0);
+          mesh.frustumCulled=false;
+          mesh.position.y=-1000;
+          group.add(mesh);
+          this.effectWarmDrawQueue.push(mesh);
+        }
+        try { this.renderer.compileAsync(group,this.camera,this.scene).catch(()=>{}); } catch {}
+      }
+      return;
+    }
+    this.prepareGhost(candidate.value);
+    const ghost = this.ghost;
+    const alpha = .35 + .16 * (.5 + .5 * Math.sin(this.styleTime * 6.5));
+    ghost.root.visible = true;
+    const orientation = uprightOrientation(candidate, this.camera.position);
+    ghost.rolling.quaternion.copy(orientation);
+    const motion = updateJellyMotion(ghost.motion, candidate, aim, dt);
+    const shape = [candidate.x, candidate.z, motion.along, motion.cross, motion.height, motion.yaw, motion.bend].join(':');
+    if (ghost.shape !== shape) {
+      ghost.shape = shape;
+      ghost.support = updateGelUniforms(ghost.uniforms, orientation, motion, ghost.samples);
+    }
+    const support = ghost.support;
+    ghost.root.position.set(candidate.x, candidate.radius * support, candidate.z);
+    ghost.root.scale.setScalar(candidate.radius);
+    ghost.face.material.opacity = alpha;
+    ghost.sheen.material.uniforms.ghostAlpha.value = alpha;
+    ghost.sheen.material.uniforms.wildGel.value = game.launchCharge === fullCharge ? 1 : 0;
+    ghost.sheen.material.uniforms.wildTime.value = this.styleTime;
+  }
+
+  addStyleFlight(event) {
+    if (!event.styleGain) return;
+    const node = document.createElement('span');
+    node.className = 'style-flight';
+    node.setAttribute('aria-hidden', 'true');
+    const text = event.styleGain.kind === 'bank' ? 'BANK SHOT' : 'CHAIN MERGE';
+    for (const letter of text) {
+      const glyph = document.createElement('span');
+      glyph.textContent = letter === ' ' ? '\u00a0' : letter;
+      node.append(glyph);
+    }
+    const world = new THREE.Vector3(event.x, event.radius * 1.8, event.z)
+      .applyMatrix4(this.arenaRoot.matrixWorld).project(this.camera);
+    const impactX = (1 + world.x) * this.viewWidth / 2;
+    const previous = this.styleFlights.at(-1);
+    const right = previous ? previous.x < this.viewWidth / 2 : impactX < this.viewWidth / 2;
+    const x = this.viewWidth * (right ? .76 : .24);
+    const y = Math.max(this.gaugeSocket.dialBottom + 44, (1 - world.y) * this.viewHeight / 2 - 67);
+    if (this.styleFlights.length >= 5) {
+      const oldest = this.styleFlights.shift();
+      oldest.node.remove();
+      this.styleShown = oldest.charge;
+    }
+    this.host.append(node);
+    this.styleFlights.push({ node, x, y, age: 0, charge: event.styleGain.charge });
+  }
+
+  updateStyleFlights(game, dt) {
+    // The score multiplier is always live. Only the pressure animation waits
+    // for the earning lettering to arrive, and a discharge cancels stale rises.
+    if (!this.styleFlights.length || game.charge < this.styleShown ||
+        game.charge < this.styleFlights.at(-1).charge) {
+      for (const flight of this.styleFlights) flight.node.remove();
+      this.styleFlights = [];
+      this.styleShown = game.charge;
+      return;
+    }
+    for (const flight of this.styleFlights) {
+      flight.age += dt;
+      const t = Math.min(1, flight.age / .70);
+      const travel = Math.max(0, (t - .24) / .76);
+      const eased = travel * travel;
+      const curve = Math.sign(flight.x - this.viewWidth / 2) * Math.sin(travel * Math.PI) * this.viewWidth * .045;
+      const x = THREE.MathUtils.lerp(flight.x, this.viewWidth / 2, eased) + curve;
+      const y = THREE.MathUtils.lerp(flight.y, this.gaugeSocket.dialBottom - 13, eased);
+      flight.node.style.left = x + 'px';
+      flight.node.style.top = y + 'px';
+      flight.node.style.opacity = String(1 - travel ** 4);
+      flight.node.style.transform = 'translate(-50%, -50%) scale(' + (1 - travel * .82) + ',' + (1 + .65 * Math.sin(travel * Math.PI) - .70 * travel ** 4) + ')';
+      for (let i=0;i<flight.node.children.length;i++) {
+        const glyph=flight.node.children[i];
+        glyph.style.transform = 'translateY(' + Math.sin(i * 2.4) * travel * 12 + 'px) scaleY(' + (1+travel*Math.sin(i*1.7)*.35) + ')';
+      }
+      if (t === 1) {
+        this.styleShown = flight.charge;
+        flight.node.remove();
+      }
+    }
+    this.styleFlights = this.styleFlights.filter(flight => flight.age < .70);
+  }
+
   updateStyle(game, dt) {
     this.styleTime += dt;
-    this.gauge.draw(game.charge, this.styleTime);
+    this.updateStyleFlights(game, dt);
+    this.gauge.draw(this.styleShown, this.styleTime, game.charge);
     const shooter = this.transfer.clock.revealing ? null : game.wildBall;
     for (const mesh of this.styleAura) mesh.visible = !!shooter;
     if (!shooter) return;
@@ -890,9 +1056,8 @@ export class PoolView {
     echo.material.opacity = opacity * (.85 - .7 * pulse);
   }
 
-  updateAim(game, aim, dt = 0) {
-    const ball = game.currentBall;
-    this.spawnRing.visible = game.phase === 'ready' && !!ball;
+  updateAim(game, aim, dt = 0, ball = game.launchCandidate()) {
+    this.spawnRing.visible = !!ball;
     this.updateProtectedZone(game, dt);
     for (const dot of this.aimDots) dot.visible = false;
     if (!this.spawnRing.visible) { this.aimCache = null; return; }
@@ -915,11 +1080,15 @@ export class PoolView {
       }
       return;
     }
+    const inputKey = [ball.value,game.launchCharge,aim.dx,aim.dz,aim.power].join(":");
+    this.aimAge = (this.aimAge ?? 0) + dt;
     const board = game.balls.map(b => `${b.id}/${b.value}/${b.x}/${b.z}/${b.vx}/${b.vz}`).join(';');
     const key = `${game.currentId}:${game.charge}:${aim.dx}:${aim.dz}:${aim.power}:${board}`;
-    if (this.aimCache?.key !== key) {
-      const path = predictShot(game, aim);
-      this.aimCache = { key, path, dots: sampleAimPath(path, ball.radius + .18) };
+    if (this.aimCache?.key !== key && (!ball.ghost || this.aimCache?.inputKey !== inputKey || this.aimAge >= .06 ||
+         Math.hypot(ball.x - this.aimCache.x, ball.z - this.aimCache.z) > .14)) {
+      const path = predictShot(game, aim, ball);
+      this.aimAge = 0;
+      this.aimCache = { key, inputKey, x:ball.x, z:ball.z, path, dots: sampleAimPath(path, ball.radius + .18) };
     }
     const { dots } = this.aimCache;
     const power = aim.power;
@@ -936,8 +1105,96 @@ export class PoolView {
     }
   }
 
+  startFusion(event) {
+    if(!event.sources?.length) return;
+    if(this.fusions.length>=8) this.finishFusion(this.fusions.shift());
+    const sources=event.sources.map(source=>{
+      const meshes=this.ballMeshes.get(source.id);
+      if(meshes) this.ballMeshes.delete(source.id);
+      return {...source,meshes,orientation:meshes?.rolling.quaternion.clone()};
+    });
+    this.fusions.push({event,sources,age:0});
+  }
+
+  finishFusion(fusion) {
+    for(const source of fusion.sources) if(source.meshes) this.retireBall(source.meshes);
+  }
+
+  updateFusions(game,dt) {
+    let count=0;
+    const dummy=this.fusionDummy;
+    this.fusions=this.fusions.filter(fusion=>{
+      fusion.age+=dt;
+      if(fusion.age>=fusionDuration) {this.finishFusion(fusion);return false;}
+      const {event,sources,age}=fusion,[a,b]=sources;
+      const pose=fusionPose(age);
+      const result=game.balls.find(ball=>ball.id===event.id);
+      const cx=event.x+(result?result.x-event.x:0)*pose.pull;
+      const cz=event.z+(result?result.z-event.z:0)*pose.pull;
+      const sourceDX=b.x-a.x,sourceDZ=b.z-a.z,sourceDistance=Math.hypot(sourceDX,sourceDZ);
+      const ux=sourceDistance>1e-8?sourceDX/sourceDistance:1,uz=sourceDistance>1e-8?sourceDZ/sourceDistance:0;
+      const separation=Math.max(sourceDistance,(a.radius+b.radius)*(1.02+.18*pose.bridgeScale))*(1-pose.pull*.92);
+      const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2;
+      const midpointX=THREE.MathUtils.lerp(mx,cx,pose.pull),midpointZ=THREE.MathUtils.lerp(mz,cz,pose.pull);
+      const positions=[{x:midpointX-ux*separation*.5,z:midpointZ-uz*separation*.5},
+        {x:midpointX+ux*separation*.5,z:midpointZ+uz*separation*.5}];
+      for(let i=0;i<sources.length;i++) {
+        const source=sources[i],meshes=source.meshes;
+        if(!meshes) continue;
+        const point=positions[i],other=positions[1-i],radius=source.radius*pose.sourceScale;
+        const motion={along:1+.16*Math.sin(Math.PI*age/fusionDuration),height:.95,cross:.91,bend:0,
+          yaw:Math.atan2(point.x-other.x,point.z-other.z)};
+        const support=updateGelUniforms(meshes.uniforms,source.orientation,motion,meshes.samples);
+        meshes.root.position.set(point.x,radius*support,point.z);
+        meshes.root.scale.setScalar(radius);
+      }
+      const [p,q]=positions,dx=q.x-p.x,dz=q.z-p.z;
+      const radius=Math.min(a.radius,b.radius),thickness=radius*(.55+.67*pose.bridgeScale);
+      dummy.position.set((p.x+q.x)/2,radius*(.63+.14*pose.bridgeScale), (p.z+q.z)/2);
+      dummy.rotation.set(0,Math.atan2(dx,dz),0);
+      dummy.scale.set(thickness,thickness*.84,Math.max(radius*.2,Math.hypot(dx,dz)*.5+radius*.3)*pose.sourceScale);
+      dummy.updateMatrix();
+      this.fusionTint.set(evolution(Math.min(event.value,2048)).color).lerp(this.fusionLight.set(evolution(a.value).light),.33);
+      this.fusionBridge.setMatrixAt(count,dummy.matrix);this.fusionBridge.setColorAt(count,this.fusionTint);count++;
+      return true;
+    });
+    if(count||this.fusionBridge.count) {
+      this.fusionBridge.count=count;
+      this.fusionBridge.instanceMatrix.needsUpdate=this.fusionBridge.instanceColor.needsUpdate=true;
+    }
+  }
+
+  lightMerge(event) {
+    const strength=Math.min(1,.26+.22*((event.chain??1)-1)+(event.ultimate?.35:0));
+    this.chainLight=Math.max(this.chainLight,strength);
+    const ripple=this.echoRipples[this.echoCursor++%this.echoRipples.length];
+    ripple.age=0;ripple.strength=strength;
+    ripple.node.style.borderColor=event.ultimate?'#ffeeaa':(event.chain??1)>2?'#c5fcff':'#e6b7ff';
+  }
+
+  updateChainLight(dt) {
+    this.chainLight*=Math.exp(-dt*2.7);
+    if(this.chainLight<.004) this.chainLight=0;
+    const level=this.chainLight;
+    if(level!==this.lastChainLight) {
+      this.floorMaterial?.color.setRGB(1+.15*level,1+.38*level,1+.64*level);
+      this.chainFill.intensity=.68+.60*level;
+      this.lastChainLight=level;
+    }
+    for(const ripple of this.echoRipples) {
+      if(ripple.age>=1.05) continue;
+      ripple.age+=dt;
+      const t=Math.min(1,ripple.age/1.05);
+      const scale=.62+t*1.23;
+      ripple.node.style.transform='translate(-50%,-50%) scale('+scale+')';
+      ripple.node.style.opacity=String(Math.sin(Math.PI*t)*ripple.strength*.85);
+    }
+  }
+
   addMergeEffect(event) {
     for(const mesh of this.effectWarmDrawQueue.splice(0)) this.disposeWarmMesh(mesh);
+    this.startFusion(event);
+    this.lightMerge(event);
     const reward = visualReward(event.value, event.ultimate, event.chain);
     if (this.effects.length >= 8) this.disposeEffect(this.effects.shift());
     const accent=evolution(Math.min(event.value,2048)).light;
@@ -961,7 +1218,8 @@ export class PoolView {
     this.arenaRoot.add(aura);
     const burst = createMergeBurst(event,reward,this.particleGeometry,this.sparkGeometry,this.effectMaterials.bursts.pop());
     for (const mesh of burst.meshes) this.arenaRoot.add(mesh);
-    this.havoc.merge(event,reward);
+    if(!event.sources) this.havoc.merge(event,reward);
+    this.addStyleFlight(event);
     if (event.chain > 1) {
       this.chainAge = 0;
       this.chainFlourish.hidden = false;
@@ -1015,6 +1273,9 @@ export class PoolView {
     maskGround(ring.material,this.arena.id!=='classic');
     maskGround(aura.material,this.arena.id!=='classic');
     const group=new THREE.Group();group.add(ring,aura,...burst.meshes);
+    const bridgeWarm=new THREE.InstancedMesh(this.fusionBridge.geometry,this.fusionBridge.material,1);
+    bridgeWarm.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array([1,1,1]),3);
+    group.add(bridgeWarm);
     // The charged style glow is the remaining non-instanced textured floor
     // variant. Previously ordinary per-blob glow warmed it incidentally.
     // Include its existing material now that ordinary light is instanced, so
@@ -1050,8 +1311,15 @@ export class PoolView {
     const progress = effect.age / reward.scoreDuration;
     if (progress >= 1) return false;
 
-    updateMergeAura(effect.aura, event, reward, effect.age);
-    updateMergeBurst(effect.burst, event, reward, effect.age);
+    const burstAge=effect.age-(event.sources?fusionBurstDelay:0);
+    if(event.sources&&!effect.havocStarted&&burstAge>=0) {
+      effect.havocStarted=true;this.havoc.merge(event,reward);
+    }
+    updateMergeAura(effect.aura, event, reward, event.shockwave?effect.age:Math.max(0,burstAge));
+    if(!event.shockwave) effect.aura.visible=burstAge>=0;
+    updateMergeBurst(effect.burst, event, reward, Math.max(0,burstAge), (x,z,radius,value,direction)=>
+      this.jellyEffects.addLandedSplat(x,z,radius,value,direction));
+    if(burstAge<0) for(const mesh of effect.burst.meshes) mesh.visible=false;
     rings.forEach((ring, index) => {
       if (event.shockwave) {
         const wave = event.shockwave;
@@ -1062,7 +1330,7 @@ export class PoolView {
         ring.material.opacity = (index === 0 ? .68 : .30) * Math.max(0, 1 - fade);
         return;
       }
-      const age = effect.age - index * 0.065;
+      const age = burstAge - index * 0.065;
       const phase = THREE.MathUtils.clamp(age / reward.burstDuration, 0, 1);
       ring.visible = age >= 0 && phase < 1;
       ring.scale.setScalar(Math.max(event.radius, effect.aura.material.uniforms.waveRadius.value - index * .16));
@@ -1087,6 +1355,16 @@ export class PoolView {
   clear() {
     this.setTablePitch(0);
     this.transfer.clear();
+    for(const fusion of this.fusions) this.finishFusion(fusion);
+    this.fusions=[];this.fusionBridge.count=0;
+    this.elasticRail?.clear();
+    this.chainLight=0;
+    for(const ripple of this.echoRipples) {ripple.age=2;ripple.node.style.opacity='0';}
+    this.updateChainLight(0);
+    for (const flight of this.styleFlights) flight.node.remove();
+    this.styleFlights = [];
+    this.styleShown = 0;
+    if (this.ghost) { this.retireBall(this.ghost); this.ghost = null; }
     this.cancelPreparation();
     this.preparationSignature=null;
     for (const meshes of this.ballMeshes.values()) {
@@ -1172,7 +1450,7 @@ export class PoolView {
     effect.flash?.remove();
   }
 
-  render(game, aim, dt, mergeEvents, aiming = Boolean(aim)) {
+  render(game, aim, dt, mergeEvents, aiming = Boolean(aim), candidate = game.launchCandidate()) {
     this.setTablePitch(game.ultimateTipAngle);
     this.trackMotion(game.balls);
     for (const event of mergeEvents) this.addMergeEffect(event);
@@ -1181,6 +1459,9 @@ export class PoolView {
       this.disposeEffect(effect);
       return false;
     });
+    this.updateFusions(game,dt);
+    this.elasticRail?.update(dt);
+    this.updateChainLight(dt);
     layoutMergeAwards(this.effects,this.viewWidth);
     for(const {floatingScore,placement} of this.effects) {
       floatingScore.style.left=`${placement.x}px`;
@@ -1189,6 +1470,7 @@ export class PoolView {
     }
     this.transfer.update(game, dt, aiming || Boolean(aim));
     this.syncBalls(game, aim, aiming, dt);
+    this.syncGhost(game, candidate, aim, dt);
     this.jellyEffects.update(dt);
     this.updateImpactPuffs(dt);
     this.havoc.update(dt);
@@ -1199,7 +1481,7 @@ export class PoolView {
       this.chainFlourish.style.opacity = String(Math.min(1, Math.max(0, (1 - phase) / .32)));
       this.chainFlourish.style.transform = `translateX(-50%) scale(${1 + .21 * Math.sin(Math.min(1, phase * 3) * Math.PI)})`;
     }
-    this.updateAim(game, aim, dt);
+    this.updateAim(game, aim, dt, candidate);
     this.updateStyle(game, dt);
     const warm=this.effectWarmDrawQueue.splice(0);
     const beforeInput=game.phase==='ready'&&!aiming&&!this.canvas.classList.contains('dragging');

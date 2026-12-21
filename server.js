@@ -11,6 +11,7 @@ const mime = {
   '.js': 'text/javascript; charset=utf-8',
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
+  '.ttf': 'font/ttf',
 };
 
 createServer((request, response) => {

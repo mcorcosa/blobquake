@@ -142,10 +142,10 @@ export function createMergeBurst(event, reward, jellyGeometry, sparkGeometry, re
       const crown=group===0&&i<crownCount;
       const division=group?i/count:crown?i/crownCount:(i-crownCount)/Math.max(1,count-crownCount);
       const angle = division * Math.PI * 2 + event.id * .73 + (random(1) - .5) * (crown?.20:.46);
-      const size = THREE.MathUtils.clamp(event.radius * (.19 + random(2) * .18), .065, .23);
+      const size = THREE.MathUtils.clamp(event.radius * (crown ? .28 + random(2) * .24 : .22 + random(2) * .20), .075, .32);
       const particle = { group, crown, index: i, angle, size: group ? size * .90 : size,
         reach: reward.reach * (crown?.49+random(3)*.33:.62+random(3)*.48), bend: (random(4) - .5) * (crown?.5:1.35),
-        lift: crown?.55+random(5)*.62:.30+random(5)*.80, delay: crown?random(6)*.035:random(6)*.10, lifetime: .70 + random(7) * .30 };
+        lift: crown?.75+random(5)*.75:.30+random(5)*.80, delay: crown?random(6)*.035:random(6)*.10, lifetime: .70 + random(7) * .30 };
       particles.push(particle);
       const ultimateColor=['#ffda40','#8effd3','#ff80e3'][i%3];
       tint.set(group ? (event.ultimate?ultimateColor:i%2?entry.light:'#ffce42') : entry.color)
@@ -157,7 +157,7 @@ export function createMergeBurst(event, reward, jellyGeometry, sparkGeometry, re
   return { particles, materials, meshes };
 }
 
-export function updateMergeBurst(burst, event, reward, age) {
+export function updateMergeBurst(burst, event, reward, age, onLand) {
   for (const particle of burst.particles) {
     const { group, crown, index, angle, size, reach, bend, lift, delay, lifetime } = particle;
     const t = THREE.MathUtils.clamp((age - delay) / (reward.burstDuration * lifetime), 0, 1);
@@ -167,6 +167,10 @@ export function updateMergeBurst(burst, event, reward, age) {
     const distance = event.radius * .72 + reach * eased;
     const x = event.x + Math.cos(direction) * distance;
     const z = event.z + Math.sin(direction) * distance;
+    if(!group && t>=1 && index%6===0 && !particle.landed) {
+      particle.landed=true;
+      onLand?.(x,z,size,event.value,direction);
+    }
     const floorY = .055 + event.radius * .27 * (1 - t);
     dummy.position.set(x, floorY + Math.sin(t * Math.PI) * lift * (.77 + reward.strength * .58), z);
     const scale = visible && Math.abs(x) < config.halfWidth && Math.abs(z) < config.halfLength ? size * (1 - .78 * t ** 2) : 0;
@@ -178,7 +182,7 @@ export function updateMergeBurst(burst, event, reward, age) {
     } else if(crown) {
       // The first lobes rise together as a broken glossy jelly splash crown.
       dummy.rotation.set(0,-direction,-.42-t*.35);
-      dummy.scale.set(scale*1.25,scale*(1.35+2.85*Math.sin(Math.PI*t)),scale*1.04);
+      dummy.scale.set(scale*1.35,scale*(1.50+3.20*Math.sin(Math.PI*t)),scale*1.18);
     } else {
       dummy.rotation.set(.25,-direction,.12*Math.sin(direction));
       dummy.scale.set(scale*(1.65+.5*(1-t)),scale*.80,scale*.88);

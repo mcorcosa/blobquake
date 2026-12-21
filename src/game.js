@@ -114,6 +114,7 @@ export class PoolGame {
     this.currentId = null;
     this.launchId = null;
     this.launchLeftZone = false;
+    this.hasAdvancedSinceLaunch = false;
     this.phase = 'ready';
     this.onProgress?.({type:'run',table:this.tableId});
     this.spawnNext();
@@ -148,6 +149,27 @@ export class PoolGame {
     }
   }
 
+  // A launch preview is not a ball: it has no ID, collision or discovery.
+  get canFlow() {
+    return this.phase === 'moving' && this.hasAdvancedSinceLaunch && !this.wildBall && !this.shot?.ultimate &&
+      !this.ultimateProtectionFor && !this.ultimateTipPending && !this.ultimateTip &&
+      !this.shockwaves.some(wave => wave.ultimate);
+  }
+
+  launchCandidate() {
+    if (this.phase === 'ready') return this.currentBall;
+    if (!this.canFlow) return null;
+    const position = this.findSpawnPosition();
+    if (!position) return null;
+    return { ...position, value: this.nextValue, radius: radiusFor(this.nextValue, this.settings),
+      vx: 0, vz: 0, ghost: true };
+  }
+
+  get launchCharge() {
+    return this.canFlow && this.shot && !this.shot.merges && !this.shot.discharged
+      ? Math.max(0, this.charge - 1) : this.charge;
+  }
+
   isSpawnBlocked(value = this.nextValue) {
     return this.findSpawnPosition(value) === null;
   }
@@ -169,13 +191,25 @@ export class PoolGame {
     });
   }
 
-  spawnNext() {
-    const position = this.findSpawnPosition();
+  finishShot(position) {
     if (this.shot) {
       if (!this.shot.merges && !this.shot.discharged) this.charge = Math.max(0, this.charge - 1);
       this.onProgress?.({type:'shot-end',merges:this.shot.merges,escaped:this.shot.threatened && !this.spawnWarning && !!position});
       this.shot = null;
     }
+  }
+
+  consumeNext(position) {
+    const ball = this.createBall(this.nextValue, position.x, position.z);
+    this.balls.push(ball);
+    this.discover(ball.value);
+    this.nextValue = generateValue(this.highest, this.random);
+    return ball;
+  }
+
+  spawnNext() {
+    const position = this.findSpawnPosition();
+    this.finishShot(position);
     this.ultimateProtectionFor = 0;
     this.ultimateProtectionHitIds.clear();
     this.ultimateTip = null;
@@ -188,22 +222,27 @@ export class PoolGame {
       return false;
     }
 
-    const ball = this.createBall(this.nextValue, position.x, position.z);
-    this.balls.push(ball);
-    this.discover(ball.value);
+    const ball = this.consumeNext(position);
     this.currentId = ball.id;
-    this.nextValue = generateValue(this.highest, this.random);
     this.phase = 'ready';
     this.reportBoard();
     return true;
   }
 
   shoot(dx, dz, power) {
-    const ball = this.currentBall;
     const length = Math.hypot(dx, dz);
-    if (this.phase !== 'ready' || !ball || !Number.isFinite(length) ||
-        length === 0 || !Number.isFinite(power) || power <= 0) return false;
-
+    if (!Number.isFinite(length) || length === 0 || !Number.isFinite(power) || power <= 0) return false;
+    const candidate = this.launchCandidate();
+    if (!candidate) return false;
+    // Release opens the scoring window. Earlier balls and ordinary waves
+    // keep moving; every later merge belongs to the newest shot.
+    let ball = candidate;
+    if (candidate.ghost) {
+      this.finishShot(candidate);
+      ball = this.consumeNext(candidate);
+      this.currentId = ball.id;
+      this.reportBoard();
+    }
     const { minShotSpeed, maxShotSpeed } = this.settings;
     this.shotCount++;
     this.shot = {
@@ -223,12 +262,14 @@ export class PoolGame {
     this.launchLeftZone = false;
     this.currentId = null;
     this.settledFor = 0;
+    this.hasAdvancedSinceLaunch = false;
     return true;
   }
 
   step(dt = this.settings.fixedStep) {
     for (const ball of this.balls) ball.reactionFor = Math.max(0, ball.reactionFor - dt);
     if (this.phase !== 'moving') return;
+    this.hasAdvancedSinceLaunch = true;
 
     for (const ball of this.balls) {
       ball.x += ball.vx * dt;
@@ -363,10 +404,12 @@ export class PoolGame {
     const dx=b.x-a.x, dz=b.z-a.z, distance=Math.hypot(dx,dz);
     const closing=distance>1e-8 ? Math.max(0,((a.vx-b.vx)*dx+(a.vz-b.vz)*dz)/distance) : 0;
     const impact=Math.min(1,closing/10);
+    // Snapshot for the renderer; the solver still removes both bodies immediately.
+    const sources=[a,b].map(({id,value,x,z,radius})=>({id,value,x,z,radius}));
     if (value === maxEvolution) {
       const event = {
         id: ++this.nextId, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2,
-        radius: previousRadius, previousRadius, value: maxEvolution * 2, ultimate: true,
+        radius: previousRadius, previousRadius, value: maxEvolution * 2, ultimate: true, sources,
       };
       this.balls.splice(j, 1);
       this.balls.splice(i, 1);
@@ -422,7 +465,7 @@ export class PoolGame {
     if (shockwave) this.shockwaves.push(shockwave);
     const event = {
       id: ball.id, x: ball.x, z: ball.z, radius: ball.radius,
-      previousRadius, value: ball.value, shockwave, impact,
+      previousRadius, value: ball.value, shockwave, impact, sources,
     };
     this.mergeEvents.push(event);
     this.recordMerge(a,b,event,ball,threatenedBefore);
@@ -438,6 +481,7 @@ export class PoolGame {
   }
 
   recordBounce(ball,kind) {
+    if (kind === 'cushion') this.onVisualCushion?.(ball);
     if (!this.shot || kind==='crater') return;
     if (kind === 'cushion' && ball.id === this.launchId && !this.shot.contacted) this.shot.banked = true;
     this.trace(ball)[kind==='bumper'?'bumpers':'cushions']++;
@@ -449,8 +493,13 @@ export class PoolGame {
     this.score += event.award;
     if (this.shot) {
       this.shot.merges++;
-      if (this.shot.charge < fullCharge && (this.shot.merges > 1 || this.shot.banked)) {
+      const bankMerge = this.shot.banked && (a.id === this.launchId || b.id === this.launchId);
+      if (this.shot.charge < fullCharge && (this.shot.merges > 1 || bankMerge)) {
+        const previous = this.charge;
         this.charge = Math.min(fullCharge, this.charge + 1);
+        if (this.charge > previous) event.styleGain = {
+          charge: this.charge, kind: this.shot.merges === 1 ? 'bank' : 'chain',
+        };
       }
     }
     if (!this.onProgress) return;

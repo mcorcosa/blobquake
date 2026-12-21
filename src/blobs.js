@@ -371,6 +371,7 @@ function sheenMaterial(value, reaction = 'idle') {
         skinSurface: { value: skinTextures(value, reaction).surfaceMap },
         finishKind: { value: { opal: 1, smoked: 2, cosmic: 3 }[finish] ?? 0 },
         gelGlow: { value: .16 },
+        ghostAlpha: { value: 1 },
         wildGel: { value: 0 },
         wildTime: { value: 0 },
       },
@@ -388,6 +389,7 @@ function sheenMaterial(value, reaction = 'idle') {
           gl_Position = projectionMatrix * positionView;
         }`,
       fragmentShader: `
+        uniform float ghostAlpha;
         uniform vec3 tint;
         uniform vec3 coreTint;
         uniform sampler2D skinSurface;
@@ -476,7 +478,7 @@ function sheenMaterial(value, reaction = 'idle') {
           vec3 lightColor = mix(jewel, vec3(1.0, .98, .93), wet * .95);
           float amount = bareGel * clamp((finishKind == 2.0 ? .79 : .65) + rim * .22 + lower * .12 + edge * .12 + wet * .42, 0.0, .97);
           if (wildGel > .5) amount = bareGel * clamp(.90 + rim * .07 + wet * .08, 0.0, .98);
-          gl_FragColor = vec4(lightColor, amount);
+          gl_FragColor = vec4(lightColor, amount * ghostAlpha);
           #include <colorspace_fragment>
         }`,
       transparent: true, depthWrite: false, toneMapped: false,

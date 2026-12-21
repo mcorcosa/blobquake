@@ -185,13 +185,15 @@ export function createStyleGauge(host) {
   }
 
   const motion = createPressureMotion();
-  let target = 0, last = -1;
-  function draw(charge, time) {
-    if (charge !== target) {
-      target = charge;
-      meter.value = '×' + styleMultiplier(charge).toFixed(1);
-      meter.classList.toggle('full', charge === fullCharge);
-    } else if (time - last < .032) return;
+  let target = 0, actual = 0, last = -1;
+  function draw(charge, time, actualCharge = charge) {
+    if (actualCharge !== actual) {
+      actual = actualCharge;
+      meter.value = '\u00d7' + styleMultiplier(actualCharge).toFixed(1);
+      meter.classList.toggle('full', actualCharge === fullCharge);
+    }
+    if (charge === target && time - last < .032) return;
+    target = charge;
     last = time;
     elbows.animate(motion(charge, time), dial);
   }

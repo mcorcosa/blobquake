@@ -7,6 +7,7 @@ import { PlayerProgression } from './progression.js';
 import { ProgressionUI } from './progression-ui.js';
 import { getArena } from './arenas.js';
 import { nextPortraitSize, trackerWeight } from './hud-size.js';
+import { createScoreOdometer } from './score-reels.js';
 
 let storage;
 try { storage = window.localStorage; } catch {}
@@ -19,6 +20,7 @@ const game = new PoolGame({
   onProgress:event=>progression.record(event),
 });
 const score = document.querySelector('#score');
+const odometer = createScoreOdometer(document.querySelector('#score-reels'));
 const nextBall = document.querySelector('#next-ball');
 const tracker = document.querySelector('#tracker');
 const status = document.querySelector('#status');
@@ -29,6 +31,7 @@ const restart = document.querySelector('#restart');
 const soundToggle = document.querySelector('#sound-toggle');
 const host = document.querySelector('#canvas-host');
 const view = new PoolView(host,getArena(progression.selectedTable));
+game.onVisualCushion = ball => view.noteCushion(ball);
 const audio = new MergeAudio();
 const trackerCells = roster.map(entry => {
   const cell = document.createElement('div');
@@ -67,18 +70,15 @@ function styleMessage() {
   if (shot?.discharged) return 'Wild match! ×2 shot · ×1.4 next';
   if (game.wildBall) return 'Wild Blob · Hit any blob!';
   if (charge === fullCharge) return 'Wild Blob ready next · ×2';
-  if (shot && charge > shot.charge) {
-    const reason = shot.banked ? (shot.merges > 1 ? 'Bank + chain' : 'Bank merge') : 'Chain merge';
-    return `${reason} · ×${styleMultiplier(charge).toFixed(1)} next shot`;
-  }
   return '';
 }
 
-function syncHud() {
+function syncHud(candidate = game.launchCandidate()) {
+  view.canvas.classList.toggle('moving', !candidate);
   if (game.score !== lastScore) {
     score.value = String(game.score);
     // Keep long scores on one line without shrinking the wordmark or sticker.
-    score.style.setProperty('--digits', Math.max(5, score.value.length));
+    odometer.set(game.score);
     lastScore = game.score;
   }
 
@@ -104,7 +104,6 @@ function syncHud() {
   }
 
   if (game.phase !== lastPhase) {
-    view.canvas.classList.toggle('moving', game.phase !== 'ready');
     gameOver.hidden = game.phase !== 'gameover';
     if (game.phase === 'gameover') {
       finalScore.textContent = game.score;
@@ -113,10 +112,11 @@ function syncHud() {
   }
   const warning = game.spawnWarning && game.phase !== 'gameover';
   const message = styleMessage();
-  if (game.phase !== lastPhase || warning !== lastSpawnWarning || message !== lastStyleMessage) {
-    status.textContent = game.phase === 'gameover' ? 'Shooting circle blocked' : warning ?
-      (game.wildBall ? 'Wild Blob · Hit any · Clear circle' : 'Keep the shooting circle clear!') :
-      message || (game.phase === 'moving' ? 'Blobs rolling…' : 'Drag back, release · Keep circle clear');
+  if (game.phase !== lastPhase || warning !== lastSpawnWarning || message !== lastStyleMessage || Boolean(candidate) !== syncHud.lastCandidate) {
+    syncHud.lastCandidate = Boolean(candidate);
+    status.textContent = game.phase === 'gameover' ? 'Shooting circle blocked' :
+      message || (candidate?.ghost ? (warning ? 'Shoot now - keep circle clear' : 'Shoot while blobs roll!') :
+      warning ? 'Keep the shooting circle clear!' : game.phase === 'moving' ? 'Blobs rolling...' : 'Drag back, release - Keep circle clear');
     lastStyleMessage = message;
     status.classList.toggle('spawn-warning', warning);
     lastPhase = game.phase;
@@ -159,7 +159,7 @@ view.onResize = ()=>{clearDrag();syncNextSize();};
 window.addEventListener('resize', clearDrag);
 
 view.canvas.addEventListener('pointerdown', event => {
-  if (drag || game.phase !== 'ready' || event.button !== 0) return;
+  if (drag || event.button !== 0 || !game.launchCandidate()) return;
   audio.unlock();
   const start = view.worldPoint(event.clientX, event.clientY);
   if (!start) return;
@@ -177,12 +177,12 @@ view.canvas.addEventListener('pointerup', event => {
   if (drag?.id !== event.pointerId) return;
   audio.unlock();
   updateDrag(event);
-  const shooter = game.currentBall;
+  const wasMoving = game.phase === 'moving';
   if (aim && game.shoot(aim.dx, aim.dz, aim.power)) {
-    view.recordLaunch(shooter,aim);
+    view.recordLaunch(game.balls.find(ball => ball.id === game.launchId),aim);
     audio.playLaunch(aim.power);
     mergeChain = 0;
-    progressionUi.beginShot();
+    if (!wasMoving) progressionUi.beginShot();
   }
   clearDrag();
   syncHud();
@@ -198,7 +198,7 @@ window.addEventListener('blur', clearDrag);
 
 function syncSoundToggle() {
   soundToggle.setAttribute('aria-pressed', String(audio.muted));
-  soundToggle.setAttribute('aria-label', audio.muted ? 'Unmute merge sounds' : 'Mute merge sounds');
+  soundToggle.setAttribute('aria-label', audio.muted ? 'Unmute game sounds' : 'Mute game sounds');
 }
 
 soundToggle.addEventListener('click', () => {
@@ -240,18 +240,23 @@ function animate(now) {
   while (accumulatedTime >= config.fixedStep) {
     const moving = game.phase === 'moving';
     game.step(config.fixedStep);
-    if (moving) view.trackMotion(game.balls);
+    if (moving) view.trackMotion(game.balls, true);
     accumulatedTime -= config.fixedStep;
   }
 
-  syncHud();
+  const candidate = game.launchCandidate();
+  syncHud(candidate);
+  odometer.update(elapsed);
   const mergeEvents = game.mergeEvents.splice(0).map(event => ({ ...event, chain: ++mergeChain }));
   if (game.phase !== 'moving') mergeChain = 0;
-  audio.playMerges(mergeEvents);
   const bank = view.pendingImpactBank;
   const impact = view.takeImpact();
-  if (!mergeEvents.length) audio.playImpact(impact,bank);
-  view.render(game, aim, elapsed, mergeEvents, Boolean(drag));
+  if (!document.hidden) {
+    audio.playMerges(mergeEvents);
+    if (!mergeEvents.length) audio.playImpact(impact, bank);
+    if (game.phase === 'moving') audio.updateRoll(game.balls);
+  }
+  view.render(game, aim, elapsed, mergeEvents, Boolean(drag), candidate);
   requestAnimationFrame(animate);
 }
 

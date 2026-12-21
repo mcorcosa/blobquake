@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { evolution } from './roster.js';
 import { config } from './game.js';
+import { fitsArena } from './arenas.js';
 
 export const trailLifetime = 2.45;
 const trailLimit = 760;
@@ -11,7 +12,7 @@ export function newJellyMotion() {
   return {
     yaw: 0, along: 1, cross: 1, height: 1, bend: 0,
     alongVelocity: 0, crossVelocity: 0, heightVelocity: 0, bendVelocity: 0,
-    impact: 0, waveRecoil: 0, release: 0, wasAiming: false,
+    impact: 0, waveRecoil: 0, release: 0, flinch: 0, wasAiming: false,
   };
 }
 
@@ -33,6 +34,16 @@ export function registerJellyImpact(motion, previousVx, previousVz, ball, waveHi
     return strength;
   }
   return 0;
+}
+
+export function registerNearMiss(motion) {
+  motion.flinch = 1;
+  motion.along=Math.max(.64,motion.along*.84);
+  motion.cross=Math.max(.65,motion.cross*.84);
+  motion.height=Math.min(1.48,motion.height*1.22);
+  motion.alongVelocity -= 1.8;
+  motion.heightVelocity += 2.2;
+  motion.crossVelocity -= 1.3;
 }
 
 export function registerMergeRecoil(motion, ball, impact, chain=1) {
@@ -75,14 +86,14 @@ export function updateJellyMotion(motion, ball, aim, dt) {
     motion.alongVelocity += 1.15;
   }
   motion.wasAiming = Boolean(aim);
-  const { impact, release, waveRecoil } = motion;
+  const { impact, release, waveRecoil, flinch } = motion;
   const pull = aim?.power ?? 0;
   const target = aim ? {
     along: 1 + .58 * pull, cross: 1 - .22 * pull, height: 1 - .39 * pull,
   } : {
-    along: 1 + .48 * ratio + .25 * release - .60 * impact - .34 * waveRecoil,
-    cross: 1 - .17 * ratio + .26 * impact + .23 * waveRecoil,
-    height: 1 - .31 * ratio - .05 * release + .14 * impact + .13 * waveRecoil,
+    along: 1 + .48 * ratio + .25 * release - .60 * impact - .34 * waveRecoil - .27 * flinch,
+    cross: 1 - .17 * ratio + .26 * impact + .23 * waveRecoil - .23 * flinch,
+    height: 1 - .31 * ratio - .05 * release + .14 * impact + .13 * waveRecoil + .31 * flinch,
   };
   const steps = Math.max(1, Math.ceil(dt / .012));
   for (let i = 0; i < steps; i++) {
@@ -95,6 +106,8 @@ export function updateJellyMotion(motion, ball, aim, dt) {
   motion.impact *= Math.exp(-dt * 12);
   motion.waveRecoil *= Math.exp(-dt * 8);
   motion.release *= Math.exp(-dt * 10);
+  motion.flinch *= Math.exp(-dt * 8);
+  if (motion.flinch < .001) motion.flinch = 0;
   if (motion.impact < .001) motion.impact = 0;
   if (motion.waveRecoil < .001) motion.waveRecoil = 0;
   if (motion.release < .001) motion.release = 0;
@@ -213,8 +226,13 @@ export function newTrailState(x, z, id = 1, value = 2) {
     lastTrail: null, lastSerial: 0, wet: true, runRemaining: 0,
     rng: ((Math.imul(id + 17, 0x9e3779b1) ^ Math.imul(value + 29, 0x85ebca6b)) >>> 0) || 1,
   };
-  state.nextDrop = .12 + visualRandom(state) * .28;
+  // Independent droplet stream keeps sparse sprays from altering the trail's
+  // spacing/width stream. A random initial phase avoids synchronized drops.
+  const phase=visualRandom(state);
   state.spacing = .1 + visualRandom(state) * .12;
+  state.dropRandom={rng:(state.rng^0x9e3779b9)>>>0||1};
+  state.nextDrop=.65+visualRandom(state.dropRandom)*.70;
+  state.dropPath=phase*state.nextDrop;
   return state;
 }
 
@@ -267,35 +285,50 @@ export class JellyEffects {
     }
   }
 
-  addDrop(ball, dx, dz, state, impact = 0) {
+  addDrop(ball, dx, dz, random, impact = 0, waveHit = false) {
     const speed = Math.hypot(ball.vx, ball.vz);
     const slot = this.drops[this.dropCursor];
     this.dropCursor = (this.dropCursor + 1) % this.drops.length;
-    const spread = visualRandom(state) * 2 - 1;
-    const variation = .52 + visualRandom(state) * 1.08;
-    const radius = clamp(ball.radius * .18 * variation, .032, .19);
-    const lateral = .35 + visualRandom(state) * 1.35 + Math.min(1.5, speed * .075) + impact * .6;
-    const rear = .15 + visualRandom(state) * .85;
-    const launch = visualRandom(state);
+    const spread = visualRandom(random) * 2 - 1;
+    const variation = .52 + visualRandom(random) * 1.08;
+    const radius = waveHit ? clamp(ball.radius * (.22 + impact * .06) * variation, .028, .24)
+      : ball.radius * (impact ? .062 + impact * .016 : .05) * variation;
+    const spray=waveHit?1:.56;
+    const lateral = .35 + visualRandom(random) * 1.35 + Math.min(1.5, speed * .075) + impact * 1.05;
+    const rear = .15 + visualRandom(random) * .85;
+    const launch = visualRandom(random);
     Object.assign(slot, {
-      active: true, age: -visualRandom(state) * .075, life: .43 + visualRandom(state) * .43, radius,
-      shape: .78 + visualRandom(state) * 1.05,
+      active: true, ordinary: !waveHit, age: -visualRandom(random) * .075, life: 1.35 + visualRandom(random) * .55, radius, landed: false, landAge: 0,
+      shape: .78 + visualRandom(random) * 1.05,
       x: ball.x - dx * ball.radius * rear + dz * spread * ball.radius * .70,
       z: ball.z - dz * ball.radius * rear - dx * spread * ball.radius * .70,
-      y: .06 + ball.radius * (.25 + launch * .34),
-      vx: -dx * (.25 + visualRandom(state) * (.8 + speed * .17)) + dz * spread * lateral,
-      vz: -dz * (.25 + visualRandom(state) * (.8 + speed * .17)) - dx * spread * lateral,
-      vy: .40 + launch * 1.1 + Math.min(1.3, speed * .09) * variation + impact * .7,
+      y: .06 + ball.radius * (waveHit ? .25 + launch*.34 : .18 + launch*.18),
+      vx: spray*(-dx * (.25 + visualRandom(random) * (.8 + speed * .17)) + dz * spread * lateral),
+      vz: spray*(-dz * (.25 + visualRandom(random) * (.8 + speed * .17)) - dx * spread * lateral),
+      vy: (waveHit?1:.60)*(.40 + launch * 1.1 + Math.min(1.3, speed * .09) * variation + impact * 1.25),
     });
     slot.tint.set(evolution(ball.value).color);
+  }
+
+  addLandedSplat(x,z,radius,value,direction) {
+    if(this.arena&&!fitsArena(this.arena,x,z,0)) return;
+    const slot=this.drops[this.dropCursor];
+    this.dropCursor=(this.dropCursor+1)%this.drops.length;
+    const size=clamp(radius*.55,.028,.17);
+    Object.assign(slot,{active:true,ordinary:false,age:0,life:1.55,landed:true,landAge:0,radius:size,
+      shape:1.25,x,z,y:.021+size*.08,vx:Math.cos(direction),vz:Math.sin(direction),vy:0});
+    slot.tint.set(evolution(Math.min(value,2048)).color);
   }
 
   recordImpact(ball, previousVx, previousVz, state, strength, waveHit = false) {
     const length = Math.hypot(previousVx, previousVz) || Math.hypot(ball.vx, ball.vz) || 1;
     const dx = previousVx || previousVz ? previousVx / length : ball.vx / length;
     const dz = previousVx || previousVz ? previousVz / length : ball.vz / length;
-    const count = 3 + Math.floor(visualRandom(state) * (3 + strength * 4)) + (waveHit ? 3 : 0);
-    for (let i = 0; i < count; i++) this.addDrop(ball, dx, dz, state, strength);
+    const random=state.dropRandom;
+    const expected=ball.radius/config.baseRadius*(.25+.95*strength);
+    const count = waveHit ? 7+Math.floor(visualRandom(random)*(4+strength*6))
+      : Math.floor(expected+visualRandom(random));
+    for (let i = 0; i < count; i++) this.addDrop(ball, dx, dz, random, strength, waveHit);
   }
 
   recordMovement(ball, fromX, fromZ, state) {
@@ -343,13 +376,13 @@ export class JellyEffects {
         state.lastSerial = 0;
       }
     }
-    state.dropPath += distance;
-    if (state.dropPath >= state.nextDrop * scale) {
-      state.dropPath = 0;
-      const chance = visualRandom(state);
-      const count = chance < .18 ? 0 : chance < .67 ? 1 : chance < .90 ? 2 : 3;
-      for (let i = 0; i < count; i++) this.addDrop(ball, nx, nz, state);
-      state.nextDrop = count === 0 ? .4 + visualRandom(state) * .55 : .13 + visualRandom(state) * .46;
+    // Integrate an expected .55 droplets per nine units for the smallest
+    // blob, scaling linearly with physical radius rather than its tier ID.
+    state.dropPath += distance*(.55/9)*ball.radius/config.baseRadius;
+    while (state.dropPath >= state.nextDrop) {
+      state.dropPath -= state.nextDrop;
+      this.addDrop(ball,nx,nz,state.dropRandom);
+      state.nextDrop=.65+visualRandom(state.dropRandom)*.70;
     }
     state.dx = nx;
     state.dz = nz;
@@ -408,25 +441,25 @@ export class JellyEffects {
       if (!drop.active) continue;
       drop.age += dt;
       if (drop.age < 0) continue;
-      if (drop.age >= drop.life) { drop.active = false; continue; }
-      drop.x = clamp(drop.x + drop.vx * dt, -config.halfWidth, config.halfWidth);
-      drop.z = clamp(drop.z + drop.vz * dt, -config.halfLength, config.halfLength);
-      drop.y += drop.vy * dt;
-      if (drop.y > drop.radius) drop.vy -= 6.5 * dt;
-      else {
-        drop.y = drop.radius;
-        drop.vy = 0;
-        drop.vx *= Math.exp(-dt * 15);
-        drop.vz *= Math.exp(-dt * 15);
+      if (drop.landed && (drop.landAge += dt) >= drop.life) { drop.active = false; continue; }
+      if (!drop.landed) {
+        drop.x = clamp(drop.x + drop.vx * dt, -config.halfWidth, config.halfWidth);
+        drop.z = clamp(drop.z + drop.vz * dt, -config.halfLength, config.halfLength);
+        drop.y += drop.vy * dt;
+        if (drop.y > drop.radius) drop.vy -= 6.5 * dt;
+        else {
+          if(this.arena&&!fitsArena(this.arena,drop.x,drop.z,0)) {drop.active=false;continue;}
+          drop.landed=true;drop.landAge=0;drop.y=.021+drop.radius*.08;
+        }
       }
       this.position.set(drop.x, drop.y, drop.z);
       this.rotation.setFromAxisAngle(this.up, Math.atan2(drop.vx, drop.vz));
-      const stretch = drop.y > drop.radius + .05 ? drop.shape : .82;
-      this.scale.set(drop.radius, drop.radius * (stretch < 1 ? .5 : 1), drop.radius * stretch);
+      const stretch = drop.landed ? .85+drop.shape*.17 : drop.shape;
+      this.scale.set(drop.radius*(drop.landed?.67:1), drop.radius * (drop.landed?.075:1), drop.radius * stretch);
       this.matrix.compose(this.position, this.rotation, this.scale);
       this.dropMesh.setMatrixAt(dropIndex, this.matrix);
       this.dropMesh.setColorAt(dropIndex, drop.tint);
-      dropFade.setX(dropIndex, Math.min(1, (drop.life - drop.age) / .32));
+      dropFade.setX(dropIndex, drop.landed ? (drop.ordinary?.22:.34)*Math.min(1,(drop.life-drop.landAge)/.72) : (drop.ordinary?.85:1));
       dropIndex++;
     }
     this.dropMesh.count = this.activeDrops = dropIndex;

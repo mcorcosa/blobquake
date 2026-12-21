@@ -31,15 +31,20 @@ export const aimOutgoingDistance = 1.35;
 export const aimDotLimit = 21;
 const maxPredictionSteps = 480;
 
-export function predictShot(game, aim) {
-  if (game.phase !== 'ready' || !game.currentBall || !aim) return [];
+export function predictShot(game, aim, candidate = game.launchCandidate()) {
+  if (!candidate || !aim) return [];
   const sim = new AimSimulation({ settings: game.settings, random: () => 0 });
   sim.balls = game.balls.map(ball => ({ ...ball }));
-  sim.currentId = game.currentId;
   sim.nextId = game.nextId;
+  if (candidate.ghost) {
+    const ball = sim.createBall(candidate.value, candidate.x, candidate.z);
+    sim.balls.push(ball);
+    sim.currentId = ball.id;
+    sim.shockwaves = game.shockwaves.map(wave => ({ ...wave, hitIds: new Set(wave.hitIds) }));
+  } else sim.currentId = game.currentId;
   sim.highest = game.highest;
-  sim.charge = game.charge;
-  sim.shooterId = game.currentId;
+  sim.charge = game.launchCharge;
+  sim.shooterId = sim.currentId;
   if (!sim.shoot(aim.dx, aim.dz, aim.power)) return [];
   const shooter = sim.balls.find(ball => ball.id === sim.shooterId);
   const points = [{ x: shooter.x, z: shooter.z, step: 0, kind: 'start' }];

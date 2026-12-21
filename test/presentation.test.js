@@ -13,6 +13,7 @@ import { deformGelAxis,newGelUniforms,updateGelUniforms } from '../src/gel-defor
 import { GroundBlobEffects } from '../src/ground-blobs.js';
 import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from '../src/spectacle.js';
 import { HavocEffects, havocCapacity, impactStarGeometry } from '../src/havoc.js';
+import { createFusionBridge } from '../src/liquid-presentation.js';
 
 test('perspective fits both cushions and the apron and preserves raycast coordinates', () => {
   const camera = new THREE.PerspectiveCamera();
@@ -347,7 +348,7 @@ test('distance-sampled narrow wisps have real gaps and repeatable organic bursts
     Math.random = original;
   }
   effects.update(.09);
-  assert.ok(effects.activeTrails > 5 && effects.activeDrops > 2);
+  assert.ok(effects.activeTrails > 5 && effects.activeDrops <= 2);
   const active = effects.trails.filter(trail => trail.active);
   assert.ok(active.every(t => t.width < ball.radius * .73));
   assert.ok(active.some((t, i) => i > 0 && t.x1 - active[i - 1].x2 > .1), 'gaps in the slime');
@@ -359,10 +360,13 @@ test('distance-sampled narrow wisps have real gaps and repeatable organic bursts
   assert.equal(positions.getX(offset + 2), positions.getX(offset + 7));
   assert.equal(positions.getZ(offset + 2), positions.getZ(offset + 7));
   assert.equal(fades.getX(offset + 2), fades.getX(offset + 7), 'joined segments share fade and have no crosswise highlight boundary');
+  effects.recordImpact({...ball,x:0},8,0,newTrailState(0,0,7,2),1,true);
   const drops = effects.drops.filter(drop => drop.active);
   assert.ok(new Set(drops.map(drop => drop.radius)).size > 2);
   assert.ok(drops.some(drop => drop.vz > 0) && drops.some(drop => drop.vz < 0));
-  effects.update(trailLifetime + .01);
+  for(let i=0;i<60;i++) effects.update(.016);
+  assert.ok(effects.drops.some(drop=>drop.active&&drop.landed),'wet splats persist after landing');
+  for(let i=0;i<180;i++) effects.update(.016);
   assert.equal(effects.activeTrails, 0);
   assert.equal(effects.activeDrops, 0);
   for (let i = 0; i < 1000; i++) effects.addTrail(0, 0, .3, 0, ball);
@@ -586,17 +590,18 @@ test('one asynchronous effect warmup compiles genuine variants outside the visib
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
   const plane=new THREE.PlaneGeometry(),ring=new THREE.RingGeometry(),sphere=new THREE.SphereGeometry(),spark=new THREE.OctahedronGeometry();
   const chargedGlow=new THREE.Mesh(plane,new THREE.MeshBasicMaterial());
+  const fusionBridge=createFusionBridge();
   let calls=0;
   const view={scene,camera,arena:{id:'classic'},arenaClip:[],plane,effectRingGeometry:ring,particleGeometry:sphere,sparkGeometry:spark,
-    effects:[],styleAura:[chargedGlow],effectMaterials:{rings:[],auras:[],bursts:[]},effectWarmDrawQueue:[],takeRingMaterial:PoolView.prototype.takeRingMaterial,
-    renderer:{compileAsync(group,cam,target){calls++;assert.equal(target,scene);assert.equal(cam,camera);assert.equal(group.parent,null);assert.equal(group.children.length,5);assert.ok(group.children.some(mesh=>mesh.material===chargedGlow.material));return Promise.resolve();}}};
+    effects:[],styleAura:[chargedGlow],fusionBridge,effectMaterials:{rings:[],auras:[],bursts:[]},effectWarmDrawQueue:[],takeRingMaterial:PoolView.prototype.takeRingMaterial,
+    renderer:{compileAsync(group,cam,target){calls++;assert.equal(target,scene);assert.equal(cam,camera);assert.equal(group.parent,null);assert.equal(group.children.length,6);assert.ok(group.children.some(mesh=>mesh.material===chargedGlow.material));assert.ok(group.children.some(mesh=>mesh.material===fusionBridge.material));return Promise.resolve();}}};
   PoolView.prototype.warmMergePrograms.call(view);await Promise.resolve();
   assert.equal(scene.children.length,0);assert.equal(view.effects.length,0);
-  assert.equal(view.effectWarmDrawQueue.length,5);assert.ok(view.effectWarmDrawQueue.every(mesh=>mesh.geometry.drawRange.count===0&&!mesh.frustumCulled&&mesh.position.y===-1000));
+  assert.equal(view.effectWarmDrawQueue.length,6);assert.ok(view.effectWarmDrawQueue.every(mesh=>mesh.geometry.drawRange.count===0&&!mesh.frustumCulled&&mesh.position.y===-1000));
   assert.equal(view.effectMaterials.rings.length,1);assert.equal(view.effectMaterials.auras.length,1);assert.equal(view.effectMaterials.bursts.length,1);
   PoolView.prototype.warmMergePrograms.call(view);assert.equal(calls,1);
   for(const mesh of view.effectWarmDrawQueue)PoolView.prototype.disposeWarmMesh.call(view,mesh);
   for(const material of [...view.effectMaterials.rings,...view.effectMaterials.auras,...view.effectMaterials.bursts.flat()])material.dispose();
-  chargedGlow.material.dispose();
+  chargedGlow.material.dispose();fusionBridge.geometry.dispose();fusionBridge.material.dispose();fusionBridge.dispose();
   for(const geometry of [plane,ring,sphere,spark])geometry.dispose();
 });
