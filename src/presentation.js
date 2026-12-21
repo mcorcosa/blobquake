@@ -9,11 +9,14 @@ import { evolution, maxEvolution } from './roster.js';
 import { createBlobMesh, disposeBlobMesh, updateBlobFace, uprightOrientation, blobLighting, likelyBlobSkins, prepareBlobSkin, availableBlobPreparationStage } from './blobs.js';
 import { JellyEffects, newJellyMotion, newTrailState, registerJellyImpact, registerMergeRecoil, registerNearMiss, updateJellyMotion } from './jelly-motion.js';
 import { updateGelUniforms } from './gel-deform.js';
-import { predictShot, sampleAimPath, aimDotLimit } from './aim-prediction.js';
+import { predictShotTrace, sampleAimPath, aimDotLimit } from './aim-prediction.js';
 import { createMergeAura, updateMergeAura, createMergeBurst, updateMergeBurst } from './spectacle.js';
 import { getArena, fitsArena, boundaryAt } from './arenas.js';
 import { HavocEffects, impactStarGeometry } from './havoc.js';
 import { GroundBlobEffects } from './ground-blobs.js';
+import { newLivingIdle, updateLivingIdle } from './living-idle.js';
+import { newAimThreat, updateAimThreat } from './aim-threat.js';
+import { LossVortex } from './loss-vortex.js';
 import { ElasticCushion, createFusionBridge, fusionPose, fusionDuration, fusionBurstDelay, sweptNearMiss } from './liquid-presentation.js';
 
 const tableStyle = Object.freeze({
@@ -402,7 +405,10 @@ export class PoolView {
     this.effectWarmDrawQueue = [];
     this.preparationStages = new Map();
     this.preparationQueue = [];
+    this.faceNeeds = new Map();
+    this.idleValues = new Set();
     this.preparationTask = null;
+    this.preparationJob = null;
     this.rollStates = new Map();
     this.effects = [];
     this.pendingImpact = 0;
@@ -433,6 +439,7 @@ export class PoolView {
 
     this.addLighting();
     this.addAimMarkers();
+    this.loss=new LossVortex(this.arenaRoot);
     this.setTable(arena);
     this.warmMergePrograms();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -514,6 +521,7 @@ export class PoolView {
     const shaped=arena.id!=='classic';
     this.host.classList.toggle('shaped-table',shaped);
     this.groundBlobs.setShaped(shaped);
+    this.loss.setShaped(shaped);
     for(const material of [this.jellyEffects.trailMesh.material,this.zoneFill.material,this.zoneHalo.material,this.zoneOutline.material,
       ...this.impactPuffs.map(p=>p.mesh.material), ...this.styleAura.map(mesh=>mesh.material)]) maskGround(material,shaped);
     this.aimCache=null;
@@ -610,23 +618,6 @@ export class PoolView {
     ring.position.y = .038;
     this.spawnRing = ring;
     this.arenaRoot.add(ring);
-
-    this.blockedMarker = new THREE.Group();
-    const blockedStyle = { color: '#ff5e63', transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide };
-    const footprint = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 48),
-      new THREE.MeshBasicMaterial({ ...blockedStyle, opacity: 0.14 }),
-    );
-    const outline = new THREE.Mesh(
-      new THREE.RingGeometry(.94, 1, 80),
-      new THREE.MeshBasicMaterial({ ...blockedStyle, opacity: 1 }),
-    );
-    footprint.rotation.x = outline.rotation.x = -Math.PI / 2;
-    footprint.renderOrder = 8;
-    outline.renderOrder = 9;
-    this.blockedMarker.add(footprint, outline);
-    this.blockedMarker.visible = false;
-    this.arenaRoot.add(this.blockedMarker);
 
     const geometry = new THREE.SphereGeometry(0.057, 10, 8);
     this.aimDots = Array.from({ length: aimDotLimit }, () => {
@@ -760,7 +751,7 @@ export class PoolView {
         state = { x: ball.x, z: ball.z, orientation: uprightOrientation(ball, this.camera.position),
           vx: ball.vx, vz: ball.vz, motion: newJellyMotion(),
           reaction: ball.reaction, reactionFor: ball.reactionFor,
-          trail: newTrailState(ball.x, ball.z, ball.id, ball.value), gelDirty: true };
+          trail: newTrailState(ball.x, ball.z, ball.id, ball.value), living:newLivingIdle(ball.id,ball.value), threat:newAimThreat(ball.id), gelDirty: true };
         this.rollStates.set(ball.id, state);
       }
       if(physicsStep) state.nearMissFor=Math.max(0,(state.nearMissFor??0)-config.fixedStep);
@@ -828,6 +819,7 @@ export class PoolView {
 
   syncBalls(game, aim, aiming, dt) {
     const { balls } = game;
+    this.faceNeeds.clear();this.idleValues.clear();
     const wildId = this.transfer.clock.revealing ? null : game.wildBall?.id;
     const live = new Set(balls.map(ball => ball.id));
     for (const [id, meshes] of this.ballMeshes) {
@@ -838,9 +830,13 @@ export class PoolView {
     for (const ball of balls) {
       const speed = Math.hypot(ball.vx, ball.vz);
       const state = this.rollStates.get(ball.id);
-      const flinch=state.nearMissFor>.15 && availableBlobPreparationStage(ball.value,'surprise')>=2;
-      const reaction = game.currentId === ball.id && aiming ? 'aim' :
-        ball.reactionFor > 0 ? ball.reaction : flinch ? 'surprise' : speed > 0 ? 'roll' : 'idle';
+      const flinch=state.nearMissFor>.15;
+      const shooter=game.currentId===ball.id&&aiming;
+      const physicalReaction=ball.reactionFor>0||flinch;
+      const targeted=aiming&&aim&&this.aimCache?.targetId===ball.id&&!shooter;
+      const threat=updateAimThreat(state.threat,dt,targeted?aim.power:null,physicalReaction||shooter);
+      const reaction = shooter ? 'aim' : ball.reactionFor > 0 ? ball.reaction :
+        flinch ? 'surprise' : threat.face??(speed > 0 ? 'roll' : 'idle');
       if (!this.ballMeshes.has(ball.id)) this.ballMeshes.set(ball.id, this.createBallMeshes(ball.value,reaction));
       const meshes = this.ballMeshes.get(ball.id);
       const { root, rolling, shadow, caustic } = meshes;
@@ -851,7 +847,14 @@ export class PoolView {
       const reveal=effect?.event.sources ? fusionPose(effect.age).resultScale : 1;
       const radius = growth*(.12+.88*reveal);
       const lighting=blobLighting(radius);
-      const expressionChanged = updateBlobFace(meshes, ball.value, reaction);
+      const resting=reaction==='idle'&&(!effect||effect.age>=effect.reward.growthDuration);
+      if(resting)this.idleValues.add(ball.value);
+      const living=updateLivingIdle(state.living,dt,resting,
+        this.facePrepared(ball.value,'blink')&&meshes.faceClock.source==='idle'&&!meshes.faceClock.target);
+      const desired=living.blink&&resting?'blink':reaction;
+      if(desired!==meshes.faceClock.source&&!this.facePrepared(ball.value,desired))
+        this.faceNeeds.set(`${ball.value}:${desired}`,[ball.value,desired]);
+      const expressionChanged = updateBlobFace(meshes,ball.value,desired,dt,name=>this.facePrepared(ball.value,name));
       if(effect && !state.mergeRecoilApplied) {
         state.mergeRecoilApplied=true;
         registerMergeRecoil(state.motion,ball,effect.event.impact??0,effect.event.chain??1);
@@ -859,7 +862,7 @@ export class PoolView {
       const motion = updateJellyMotion(state.motion, ball, game.currentId === ball.id ? aim : null, dt);
       if (expressionChanged || state.gelDirty || state.gelAlong !== motion.along || state.gelCross !== motion.cross ||
           state.gelHeight !== motion.height || state.gelYaw !== motion.yaw || state.gelBend !== motion.bend) {
-        state.support = updateGelUniforms(meshes.uniforms, state.orientation, motion, meshes.samples);
+        state.support = updateGelUniforms(meshes.uniforms, state.orientation, motion, meshes.samples,meshes.targetSamples,meshes.faceGeometryBlend);
         state.gelAlong = motion.along;
         state.gelCross = motion.cross;
         state.gelHeight = motion.height;
@@ -870,9 +873,10 @@ export class PoolView {
       // The body and all facial vertices are warped together in the shader;
       // the outer transform supplies only physical size and stable ground contact.
       const squash = ball.id === game.currentId ? this.transfer.clock.squash : 0;
-      const height = radius * (1 - squash);
-      const breadth = radius / Math.sqrt(1 - squash);
-      root.scale.set(breadth, height, breadth);
+      const height = radius * (1 - squash) * living.height * threat.y;
+      const breadth = radius / Math.sqrt(1 - squash) * living.breadth;
+      root.scale.set(breadth*threat.x,height,breadth*threat.z);
+      meshes.uniforms.aimShiver.value.set(threat.swayX,threat.swayZ);
       meshes.face.material.emissiveIntensity=lighting.bodyEmission;
       meshes.sheen.material.uniforms.gelGlow.value=lighting.gelGlow;
       const wild = ball.id === wildId;
@@ -885,10 +889,10 @@ export class PoolView {
       root.position.set(ball.x, height * state.support, ball.z);
       shadow.position.set(ball.x + radius * .15, .014, ball.z + radius * .17);
       shadow.rotation.set(-Math.PI / 2, 0, motion.yaw);
-      shadow.scale.set(radius * 2.9, radius * (2.75 + Math.max(0, motion.along - 1) * .55), 1);
+      shadow.scale.set(radius * 2.9 * living.breadth*threat.x, radius * (2.75 + Math.max(0, motion.along - 1) * .55)*living.breadth*threat.z, 1);
       caustic.position.set(ball.x, .016, ball.z);
       caustic.rotation.set(-Math.PI / 2, 0, motion.yaw);
-      caustic.scale.set(lighting.floorDiameter, lighting.floorDiameter*(1+Math.max(0,motion.along-1)*.12), 1);
+      caustic.scale.set(lighting.floorDiameter*living.breadth*threat.x, lighting.floorDiameter*(1+Math.max(0,motion.along-1)*.12)*living.breadth*threat.z, 1);
       caustic.material.opacity=lighting.floorOpacity;
     }
     this.groundBlobs.sync(this.ballMeshes.values());
@@ -902,18 +906,16 @@ export class PoolView {
     const pulse = warning ? .5 + .5 * Math.sin(this.zonePulseAge * Math.PI * 2 / .88) : 0;
     this.protectedZone.position.set(0, 0, game.settings.spawnZ);
     this.protectedZone.scale.set(game.settings.spawnZoneRadius, 1, game.settings.spawnZoneRadius);
-    this.zoneFill.material.color.set(lost ? '#ff555d' : warning ? '#ffac35' : '#b2ec3c');
-    this.zoneHalo.material.color.set(lost ? '#ff555d' : warning ? '#ffb948' : '#d6fa4a');
-    this.zoneOutline.material.color.set(lost ? '#ff777b' : warning ? '#ffdc6b' : '#e5ff78');
-    this.zoneFill.material.opacity = lost ? .15 : warning ? .11 + .09 * pulse : .025;
-    this.zoneHalo.material.opacity = lost ? .35 : warning ? .18 + .32 * pulse : .09;
-    this.zoneOutline.material.opacity = warning ? .78 + .22 * pulse : .92;
-    this.zoneHalo.scale.setScalar(1 + .055 * pulse);
-    this.blockedMarker.visible = lost;
-    if (lost) {
-      this.blockedMarker.position.set(0, .035, game.settings.spawnZ);
-      this.blockedMarker.scale.setScalar(game.settings.spawnZoneRadius);
-    }
+    this.loss.zone(game,dt);
+    const intensity=this.loss.danger;
+    this.protectedZone.visible=!lost;
+    this.zoneFill.material.color.set(warning?'#ffac35':'#b2ec3c');
+    this.zoneHalo.material.color.set(warning?'#ffb948':'#d6fa4a');
+    this.zoneOutline.material.color.set(warning?'#ffdc6b':'#e5ff78');
+    this.zoneFill.material.opacity=.025+intensity*(.07+.045*pulse);
+    this.zoneHalo.material.opacity=.09+intensity*(.12+.25*pulse);
+    this.zoneOutline.material.opacity=.92-.14*intensity+.16*pulse*intensity;
+    this.zoneHalo.scale.setScalar(1+.055*pulse*intensity);
   }
 
   prepareGhost(value) {
@@ -1003,15 +1005,18 @@ export class PoolView {
     // for the earning lettering to arrive, and a discharge cancels stale rises.
     if (!this.styleFlights.length || game.charge < this.styleShown ||
         game.charge < this.styleFlights.at(-1).charge) {
+      if (this.styleFlights.length || game.charge < this.styleShown) this.onPressure?.('cancel');
       for (const flight of this.styleFlights) flight.node.remove();
       this.styleFlights = [];
       this.styleShown = game.charge;
       return;
     }
     for (const flight of this.styleFlights) {
+      const previousAge = flight.age;
       flight.age += dt;
       const t = Math.min(1, flight.age / .70);
       const travel = Math.max(0, (t - .24) / .76);
+      if (previousAge <= .70 * .24 && travel > 0) this.onPressure?.('flight', flight.charge);
       const eased = travel * travel;
       const curve = Math.sign(flight.x - this.viewWidth / 2) * Math.sin(travel * Math.PI) * this.viewWidth * .045;
       const x = THREE.MathUtils.lerp(flight.x, this.viewWidth / 2, eased) + curve;
@@ -1025,6 +1030,7 @@ export class PoolView {
         glyph.style.transform = 'translateY(' + Math.sin(i * 2.4) * travel * 12 + 'px) scaleY(' + (1+travel*Math.sin(i*1.7)*.35) + ')';
       }
       if (t === 1) {
+        if (flight.charge > this.styleShown) this.onPressure?.('gulp', flight.charge);
         this.styleShown = flight.charge;
         flight.node.remove();
       }
@@ -1086,9 +1092,9 @@ export class PoolView {
     const key = `${game.currentId}:${game.charge}:${aim.dx}:${aim.dz}:${aim.power}:${board}`;
     if (this.aimCache?.key !== key && (!ball.ghost || this.aimCache?.inputKey !== inputKey || this.aimAge >= .06 ||
          Math.hypot(ball.x - this.aimCache.x, ball.z - this.aimCache.z) > .14)) {
-      const path = predictShot(game, aim, ball);
+      const {path,targetId} = predictShotTrace(game, aim, ball);
       this.aimAge = 0;
-      this.aimCache = { key, inputKey, x:ball.x, z:ball.z, path, dots: sampleAimPath(path, ball.radius + .18) };
+      this.aimCache = { key, inputKey, x:ball.x, z:ball.z, path, targetId, dots: sampleAimPath(path, ball.radius + .18) };
     }
     const { dots } = this.aimCache;
     const power = aim.power;
@@ -1110,7 +1116,7 @@ export class PoolView {
     if(this.fusions.length>=8) this.finishFusion(this.fusions.shift());
     const sources=event.sources.map(source=>{
       const meshes=this.ballMeshes.get(source.id);
-      if(meshes) this.ballMeshes.delete(source.id);
+      if(meshes) {this.ballMeshes.delete(source.id);meshes.uniforms.aimShiver.value.set(0,0);}
       return {...source,meshes,orientation:meshes?.rolling.quaternion.clone()};
     });
     this.fusions.push({event,sources,age:0});
@@ -1144,7 +1150,7 @@ export class PoolView {
         const point=positions[i],other=positions[1-i],radius=source.radius*pose.sourceScale;
         const motion={along:1+.16*Math.sin(Math.PI*age/fusionDuration),height:.95,cross:.91,bend:0,
           yaw:Math.atan2(point.x-other.x,point.z-other.z)};
-        const support=updateGelUniforms(meshes.uniforms,source.orientation,motion,meshes.samples);
+        const support=updateGelUniforms(meshes.uniforms,source.orientation,motion,meshes.samples,meshes.targetSamples,meshes.faceGeometryBlend);
         meshes.root.position.set(point.x,radius*support,point.z);
         meshes.root.scale.setScalar(radius);
       }
@@ -1354,6 +1360,7 @@ export class PoolView {
 
   clear() {
     this.setTablePitch(0);
+    this.loss.clear();
     this.transfer.clear();
     for(const fusion of this.fusions) this.finishFusion(fusion);
     this.fusions=[];this.fusionBridge.count=0;
@@ -1366,6 +1373,7 @@ export class PoolView {
     this.styleShown = 0;
     if (this.ghost) { this.retireBall(this.ghost); this.ghost = null; }
     this.cancelPreparation();
+    this.faceNeeds.clear();this.idleValues.clear();
     this.preparationSignature=null;
     for (const meshes of this.ballMeshes.values()) {
       this.retireBall(meshes);
@@ -1406,35 +1414,59 @@ export class PoolView {
     if(typeof window.cancelIdleCallback==='function') window.cancelIdleCallback(this.preparationTask);
     else clearTimeout(this.preparationTask);
     this.preparationTask=null;
+    this.preparationJob=null;
+  }
+
+  facePrepared(value,reaction) {
+    return (this.preparationStages.get(`${value}:${reaction}`)??0)>=(reaction==='blink'?4:5);
   }
 
   schedulePreparation(game,aiming) {
-    if(game.phase!=='ready'||aiming||this.canvas.classList.contains('dragging')) {this.cancelPreparation();return;}
-    const signature=`${game.currentId}:${game.nextValue}:${game.charge}:${game.balls.map(b=>b.value).join(',')}`;
-    if(signature!==this.preparationSignature) {
-      this.preparationSignature=signature;
-      this.preparationQueue=likelyBlobSkins(game);
+    const dragging=aiming||this.canvas.classList.contains('dragging');
+    const ready=game.phase==='ready';
+    if(this.preparationTask!==null) {
+      const pending=this.preparationJob,needed=this.faceNeeds.has(pending?.key);
+      if((this.faceNeeds.size&&!pending?.urgent)||(pending?.urgent&&!needed)||(dragging&&!needed))this.cancelPreparation();
     }
-    if(this.preparationTask!==null) return;
-    // Alternate CPU and upload work through idle opportunities, never perform
-    // a batch on a render frame or as a blocking startup step.
-    const pending=this.preparationQueue.map(([value,reaction])=>{
+    if(this.preparationTask!==null)return;
+    if(ready&&!dragging) {
+      const signature=`${game.currentId}:${game.nextValue}:${game.charge}:${game.balls.map(b=>b.value).join(',')}`;
+      if(signature!==this.preparationSignature) {
+        this.preparationSignature=signature;this.preparationQueue=likelyBlobSkins(game);
+      }
+    }
+    const pending=entries=>entries.map(([value,reaction])=>{
       const key=`${value}:${reaction}`;
       return {value,reaction,key,stage:Math.max(this.preparationStages.get(key)??0,availableBlobPreparationStage(value,reaction))};
-    }).filter(job=>job.stage<4);
-    // On a crowd, spread map/shape work across likely results before spending
-    // all available idle opportunities uploading only the first result.
-    if(game.balls.length>=12) pending.sort((a,b)=>a.stage-b.stage);
-    const job=pending[0];
-    if(!job) return;
+    }).filter(job=>job.stage<(job.reaction==='blink'?4:5));
+    // Real demanded expressions can prepare while aiming, including return
+    // to idle on other bodies. Predictive/background warming remains paused.
+    let jobs=pending([...this.faceNeeds.values()]);
+    const urgent=jobs.length>0;
+    if(dragging&&!urgent)return;
+    if(!urgent&&ready) {
+      jobs=pending(this.preparationQueue);
+      if(game.balls.length>=12)jobs.sort((a,b)=>a.stage-b.stage);
+    }
+    if(!urgent&&!jobs.length)jobs=pending([...this.idleValues].flatMap(value=>ready?[[value,'idle'],[value,'blink'],[value,'surprise']]:[[value,'idle'],[value,'blink']]));
+    const job=jobs[0];if(!job)return;
+    this.preparationJob={...job,urgent};
     const run=deadline=>{
-      this.preparationTask=null;
-      if(game.phase!=='ready'||this.canvas.classList.contains('dragging')||deadline.timeRemaining()<4) return;
+      this.preparationTask=null;this.preparationJob=null;
+      const needed=this.faceNeeds.has(job.key);
+      if(urgent&&!needed)return;
+      if(!urgent&&this.canvas.classList.contains('dragging'))return;
+      // If idle time is scarce, allow one requested preparation stage per
+      // timeout. This is asynchronous and never runs on a pointer event.
+      if(deadline.timeRemaining()<4&&!(urgent&&deadline.didTimeout))return;
+      if(game.phase!=='ready'&&!needed&&!this.idleValues.has(job.value))return;
       const {value,reaction,key,stage}=job;
       prepareBlobSkin(value,reaction,stage,this.renderer);
       this.preparationStages.set(key,stage+1);
     };
-    this.preparationTask=typeof window.requestIdleCallback==='function'?window.requestIdleCallback(run):setTimeout(()=>run({timeRemaining:()=>5}),32);
+    this.preparationTask=typeof window.requestIdleCallback==='function'
+      ?window.requestIdleCallback(run,urgent?{timeout:70}:undefined)
+      :setTimeout(()=>run({timeRemaining:()=>5,didTimeout:urgent}),32);
   }
 
   disposeEffect(effect) {
@@ -1452,7 +1484,7 @@ export class PoolView {
 
   render(game, aim, dt, mergeEvents, aiming = Boolean(aim), candidate = game.launchCandidate()) {
     this.setTablePitch(game.ultimateTipAngle);
-    this.trackMotion(game.balls);
+    if(!this.loss.active)this.trackMotion(game.balls);
     for (const event of mergeEvents) this.addMergeEffect(event);
     this.effects = this.effects.filter(effect => {
       if (this.updateEffect(effect, dt)) return true;
@@ -1469,7 +1501,16 @@ export class PoolView {
       floatingScore.style.opacity=String(placement.opacity);
     }
     this.transfer.update(game, dt, aiming || Boolean(aim));
-    this.syncBalls(game, aim, aiming, dt);
+    this.updateAim(game, aim, dt, candidate);
+    if(!this.loss.active)this.syncBalls(game, aim, aiming, dt);
+    if(game.phase==='gameover') {
+      if(!this.loss.active)this.loss.begin(game,this.ballMeshes);
+      if(!this.loss.complete) {
+        this.loss.update(dt);
+        if(this.loss.complete)this.groundBlobs.clear();
+        else this.groundBlobs.sync(this.ballMeshes.values());
+      }
+    }
     this.syncGhost(game, candidate, aim, dt);
     this.jellyEffects.update(dt);
     this.updateImpactPuffs(dt);
@@ -1481,7 +1522,6 @@ export class PoolView {
       this.chainFlourish.style.opacity = String(Math.min(1, Math.max(0, (1 - phase) / .32)));
       this.chainFlourish.style.transform = `translateX(-50%) scale(${1 + .21 * Math.sin(Math.min(1, phase * 3) * Math.PI)})`;
     }
-    this.updateAim(game, aim, dt, candidate);
     this.updateStyle(game, dt);
     const warm=this.effectWarmDrawQueue.splice(0);
     const beforeInput=game.phase==='ready'&&!aiming&&!this.canvas.classList.contains('dragging');
@@ -1489,6 +1529,6 @@ export class PoolView {
     this.renderer.render(this.scene, this.camera);
     for(const mesh of warm) {this.scene.remove(mesh);this.disposeWarmMesh(mesh);}
     this.releaseRetiredBalls(this.ballMeshes.size===0);
-    this.schedulePreparation(game,aiming);
+    if(!this.loss.active)this.schedulePreparation(game,aiming);
   }
 }

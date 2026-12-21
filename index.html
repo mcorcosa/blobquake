@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#221331">
     <title>Blobquake</title>
     <link rel="stylesheet" href="/src/style.css">
+    <link rel="stylesheet" href="/src/progression-ui.css">
     <script type="importmap">
       { "imports": {
         "three": "/node_modules/three/build/three.module.js",
@@ -40,13 +41,16 @@
       <nav class="player-strip" aria-label="Player progression">
         <div class="level-cell">
           <button id="achievements-toggle" class="level-button" type="button" aria-label="Open achievement book">
+            <svg class="book-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v6a6 6 0 01-12 0zM6 5H2q0 7 6 7m10-7h4q0 7-6 7M12 15v6m-5 0h10"/></svg>
             <strong id="player-level">LV 1</strong>
-            <span class="level-detail"><span id="player-xp">0 / 50 XP</span><span class="level-track"><i id="level-fill"></i></span></span>
-            <span class="book-icon" aria-hidden="true">▤</span>
+            <span class="level-detail"><span id="player-xp">0 / 125 XP</span><span class="level-track"><i id="level-fill"></i></span></span>
           </button>
           <span id="achievement-notice" class="achievement-notice" role="status" aria-live="polite" aria-atomic="true" hidden></span>
         </div>
-        <button id="tables-toggle" class="table-button" type="button" aria-label="Choose a table"><span id="current-table">Classic</span><span aria-hidden="true">⌄</span></button>
+        <button id="tables-toggle" class="table-button board-entry" type="button" aria-label="Boards, Classic active">
+          <span class="board-stack" aria-hidden="true"><i></i><i></i></span><span class="board-label">Boards</span>
+          <span id="current-table" class="visually-hidden">Classic</span><span id="new-board-count" class="board-ping" hidden aria-hidden="true"></span>
+        </button>
       </nav>
       <section id="playfield" class="playfield" aria-label="Blobquake arena">
         <div id="canvas-host" class="canvas-host"></div>
@@ -65,7 +69,7 @@
         <p id="status" aria-live="polite">Drag back, release · Keep circle clear</p>
       </footer>
       <dialog id="progress-dialog" class="progress-dialog" aria-labelledby="progress-title">
-        <header class="progress-header"><div><h2 id="progress-title"></h2><p id="progress-subtitle"></p></div><button id="progress-close" type="button" aria-label="Close">×</button></header>
+        <header class="progress-header"><div class="progress-title-wrap"><button id="progress-back" type="button" aria-label="Back to board preview" hidden></button><span id="progress-title-icon" aria-hidden="true"></span><div><h2 id="progress-title"></h2><p id="progress-subtitle" hidden></p></div></div><button id="progress-close" type="button" aria-label="Close"></button></header>
         <div id="progress-content" class="progress-content"></div>
       </dialog>
     </main>

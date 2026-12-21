@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { evolution } from './roster.js';
-import { gelPhysicalMaterial, gelVertexShader, newGelUniforms } from './gel-deform.js';
+import { gelPhysicalMaterial, gelVertexShader, faceMorphVertexShader, faceBlendFragmentShader, newGelUniforms } from './gel-deform.js';
+import { newFaceClock, advanceFaceClock } from './living-idle.js';
 
 const sculptedBodies = new Map();
 const gelSamples = new Map();
@@ -12,6 +13,7 @@ const bodyMaterials = new Map();
 const sheenMaterials = new Map();
 const skinMaps = new Map();
 const faceCanvases = new Map();
+const morphMaps = new Map();
 
 // Plump rounded gel with a softly compressed contact surface.
 export function sculptBlobPoint(value, x, y, z, result, expression = null) {
@@ -74,6 +76,8 @@ export function expressionFor(personality, reaction = 'idle') {
   const sarcastic = ['sarcastic', 'scheming', 'deadpan'].includes(personality);
   const accent = base.brows[0] * .18;
   switch (reaction) {
+    case 'blink':
+      return { ...base, eyes:personality==='boisterous'?[.42,.13]:[.13,.13], lid:false };
     case 'aim':
       return { ...base, eyes: [.9 + accent, .92 - accent], brows: [-.28 + accent, .27], lid: sarcastic, lookY: 0,
         pupilSides: null, mouth: angry ? 'grit' : 'worry', pupil: base.pupil * .4 - .18 };
@@ -295,14 +299,15 @@ function skinTextures(value, reaction) {
     const base = '#' + new THREE.Color(blob.color).multiplyScalar(.88).getHexString();
     const rgb = [1, 3, 5].map(i => parseInt(base.slice(i, i + 2), 16));
     const pixels = drawFace(value, reaction).getContext('2d').getImageData(0, 0, 256, 256).data;
-    const colors = new Uint8ClampedArray(skinWidth * skinHeight * 4);
+    const stride=reaction==='blink'?2:1,width=skinWidth/stride,height=skinHeight/stride;
+    const colors = new Uint8ClampedArray(width * height * 4);
     const materials = new Uint8ClampedArray(colors.length);
     // Data textures accept the exact packed bytes directly, with no intermediate
     // canvases, uploads or readbacks. Reverse rows to retain CanvasTexture UVs.
-    for (let row=0; row<skinHeight; row++) {
-      for (let column=0; column<skinWidth; column++) {
-        const source = faceProjection[row*skinWidth+column];
-        const dest = ((skinHeight-1-row)*skinWidth+column)*4;
+    for (let row=0; row<height; row++) {
+      for (let column=0; column<width; column++) {
+        const source = faceProjection[(row*stride+stride-1)*skinWidth+column*stride+stride-1];
+        const dest = ((height-1-row)*width+column)*4;
         const amount = source < 0 ? 0 : pixels[source + 3] / 255;
         for (let channel = 0; channel < 3; channel++) {
           colors[dest + channel] = amount ? rgb[channel] * (1 - amount) + pixels[source + channel] * amount : rgb[channel];
@@ -314,7 +319,7 @@ function skinTextures(value, reaction) {
       }
     }
     const texture = bytes => {
-      const result=new THREE.DataTexture(new Uint8Array(bytes.buffer),skinWidth,skinHeight,THREE.RGBAFormat);
+      const result=new THREE.DataTexture(new Uint8Array(bytes.buffer),width,height,THREE.RGBAFormat);
       result.magFilter=THREE.LinearFilter;
       result.minFilter=THREE.LinearMipmapLinearFilter;
       result.generateMipmaps=true;
@@ -375,20 +380,21 @@ function sheenMaterial(value, reaction = 'idle') {
         wildGel: { value: 0 },
         wildTime: { value: 0 },
       },
-      vertexShader: gelVertexShader + `
+      vertexShader: faceMorphVertexShader + gelVertexShader + `
         varying vec3 surfaceNormal;
         varying vec3 eyeDirection;
         varying vec2 skinUV;
         varying vec3 localGel;
         void main() {
-          vec4 positionView = modelViewMatrix * vec4(deformGelPoint(position), 1.0);
-          surfaceNormal = normalize(normalMatrix * deformGelNormal(position, normal));
+          vec3 shaped=faceMorphPosition(position);
+          vec4 positionView = modelViewMatrix * vec4(deformGelPoint(shaped), 1.0);
+          surfaceNormal = normalize(normalMatrix * deformGelNormal(shaped, faceMorphNormal(normal)));
           eyeDirection = -positionView.xyz;
           skinUV = uv;
-          localGel = position;
+          localGel = shaped;
           gl_Position = projectionMatrix * positionView;
         }`,
-      fragmentShader: `
+      fragmentShader: faceBlendFragmentShader + `
         uniform float ghostAlpha;
         uniform vec3 tint;
         uniform vec3 coreTint;
@@ -472,7 +478,7 @@ function sheenMaterial(value, reaction = 'idle') {
           float catchLight = exp(-square((facing - .24) * 17.0)) * smoothstep(.92, .99, dot(rimDirection, normalize(vec2(.83, -.56))));
           float clearShoulder = smoothstep(.07, .27, facing);
           float wet = clamp((leftWet * 1.05 + shoulderSoft * .33 + rightWet * .68 + bottomCrescent * .60 + crescent * 1.04 + catchLight * .84) * clearShoulder, 0.0, 1.0);
-          float pigment = smoothstep(.055, .75, 1.0 - texture2D(skinSurface, skinUV).r);
+          float pigment = smoothstep(.055, .75, 1.0 - faceSurfaceSample(skinSurface, skinUV).r);
           float bareGel = 1.0 - pigment;
           wet *= bareGel * bareGel;
           vec3 lightColor = mix(jewel, vec3(1.0, .98, .93), wet * .95);
@@ -498,10 +504,29 @@ function supportSamples(value, reaction = 'idle') {
   return gelSamples.get(key);
 }
 
+function morphologyTexture(value,reaction) {
+  const key=`${value}:${reaction}`;
+  if(!morphMaps.has(key)) {
+    const {position,normal}=bodyGeometry(value,reaction).attributes;
+    const rows=Math.ceil(position.count/256),data=new Float32Array(256*rows*2*4);
+    for(let i=0;i<position.count;i++) {
+      const p=i*4,n=(rows*256+i)*4;
+      data[p]=position.getX(i);data[p+1]=position.getY(i);data[p+2]=position.getZ(i);
+      data[n]=normal.getX(i);data[n+1]=normal.getY(i);data[n+2]=normal.getZ(i);
+    }
+    const texture=new THREE.DataTexture(data,256,rows*2,THREE.RGBAFormat,THREE.FloatType);
+    texture.magFilter=texture.minFilter=THREE.NearestFilter;texture.generateMipmaps=false;texture.needsUpdate=true;
+    morphMaps.set(key,{texture,rows});
+  }
+  return morphMaps.get(key);
+}
+const geometryReaction = reaction => reaction==='blink'?'idle':reaction;
+
 export function createBlobMesh(value, reaction = 'idle') {
   const rolling = new THREE.Group();
-  const uniforms = newGelUniforms();
   const skin = skinTextures(value,reaction);
+  const uniforms = {...newGelUniforms(),faceNextMap:{value:skin.map},faceNextSurface:{value:skin.surfaceMap},
+    faceSkinMix:{value:0},faceMorphGeometry:{value:null},faceMorphRows:{value:0},faceGeometryMix:{value:0}};
   const material = gelPhysicalMaterial(bodyMaterial(value,reaction), uniforms);
   const sheenSkin = sheenMaterial(value,reaction).clone();
   // ShaderMaterial.clone clones texture uniforms too. Use the same cached map
@@ -519,7 +544,7 @@ export function createBlobMesh(value, reaction = 'idle') {
   // The GPU warp can extend beyond static geometry bounds near a cushion.
   for (const mesh of rolling.children) mesh.frustumCulled = false;
   return {
-    rolling, face, sheen, expression: reaction, uniforms, samples: supportSamples(value,reaction),
+    rolling, face, sheen, expression: reaction, faceClock:newFaceClock(reaction), uniforms, samples: supportSamples(value,reaction), targetSamples:null, faceGeometryBlend:0,
     materials: [material, sheenSkin],
   };
 }
@@ -533,23 +558,44 @@ function applySkinMaps(material,{map,surfaceMap}) {
   material.clearcoatRoughnessMap=surfaceMap;
 }
 
-export function updateBlobFace(meshes, value, reaction) {
-  if (meshes.expression === reaction) return false;
-  const next = skinTextures(value, reaction);
-  applySkinMaps(meshes.face.material,next);
-  meshes.sheen.material.uniforms.skinSurface.value = next.surfaceMap;
-  const geometry = bodyGeometry(value, reaction);
-  meshes.face.geometry = meshes.sheen.geometry = geometry;
-  meshes.samples = supportSamples(value, reaction);
-  meshes.expression = reaction;
-  return true;
+export function updateBlobFace(meshes,value,reaction,dt=0,ready=()=>true) {
+  const clock=meshes.faceClock,previousSource=clock.source,previousTarget=clock.target;
+  advanceFaceClock(clock,reaction,dt,ready);
+  let geometryChanged=false;
+  if(clock.source!==previousSource) {
+    const skin=skinTextures(value,clock.source);
+    applySkinMaps(meshes.face.material,skin);
+    meshes.sheen.material.uniforms.skinSurface.value=skin.surfaceMap;
+    const pose=geometryReaction(clock.source);
+    if(pose!==geometryReaction(previousSource)) {
+      meshes.face.geometry=meshes.sheen.geometry=bodyGeometry(value,pose);
+      meshes.samples=supportSamples(value,pose);geometryChanged=true;
+    }
+    meshes.expression=clock.source;
+  }
+  if(clock.target!==previousTarget||clock.source!==previousSource) {
+    const target=clock.target??clock.source,skin=skinTextures(value,target);
+    meshes.uniforms.faceNextMap.value=skin.map;meshes.uniforms.faceNextSurface.value=skin.surfaceMap;
+    meshes.targetSamples=null;
+    if(geometryReaction(target)!==geometryReaction(clock.source)) {
+      const morph=morphologyTexture(value,geometryReaction(target));
+      meshes.uniforms.faceMorphGeometry.value=morph.texture;meshes.uniforms.faceMorphRows.value=morph.rows;
+      meshes.targetSamples=supportSamples(value,geometryReaction(target));
+    }
+  }
+  meshes.uniforms.faceSkinMix.value=clock.mix;
+  const blend=meshes.targetSamples?clock.mix:0;
+  const changed=geometryChanged||blend!==meshes.faceGeometryBlend;
+  meshes.faceGeometryBlend=blend;meshes.uniforms.faceGeometryMix.value=blend;
+  return changed;
 }
 
 // Small, independently scheduled CPU/GPU preparation steps. Rendering can
 // still build any unexpected expression synchronously through the same caches.
 export function prepareBlobSkin(value,reaction,stage,renderer) {
   if(stage===0) skinTextures(value,reaction);
-  else if(stage===1) supportSamples(value,reaction);
+  else if(stage===1) {if(reaction!=='blink')supportSamples(value,reaction);}
+  else if(stage===4) {if(reaction!=='blink')renderer.initTexture(morphologyTexture(value,reaction).texture);}
   else {
     const skin=skinTextures(value,reaction);
     renderer.initTexture(stage===2?skin.map:skin.surfaceMap);
@@ -559,7 +605,7 @@ export function prepareBlobSkin(value,reaction,stage,renderer) {
 export function availableBlobPreparationStage(value,reaction) {
   const key=`${value}:${reaction}`;
   if(!skinMaps.has(key)) return 0;
-  return gelSamples.has(key)?2:1;
+  return reaction==='blink'||gelSamples.has(key)?2:1;
 }
 
 export function likelyBlobSkins(game) {

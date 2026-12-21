@@ -1,6 +1,6 @@
 import { maxEvolution, isEvolution } from './roster.js';
 import { findSpawnPoint } from './spawn-placement.js';
-import { getArena, resolveArenaContact } from './arenas.js';
+import { getArena, resolveArenaContact, boundaryAt } from './arenas.js';
 
 export const fullCharge = 5;
 export const styleMultiplier = charge => 1 + charge / fullCharge;
@@ -272,6 +272,7 @@ export class PoolGame {
     this.hasAdvancedSinceLaunch = true;
 
     for (const ball of this.balls) {
+      this.releaseBounceContacts(ball);
       ball.x += ball.vx * dt;
       ball.z += ball.vz * dt;
       this.keepInBounds(ball);
@@ -317,8 +318,8 @@ export class PoolGame {
   keepInBounds(ball) {
     const { halfWidth, halfLength, cushionRestitution } = this.settings;
     if (this.tableId !== 'classic') {
-      resolveArenaContact(this.settings.arena,ball,cushionRestitution,kind=>{
-        this.react(ball,'surprise',.22); this.recordBounce(ball,kind);
+      resolveArenaContact(this.settings.arena,ball,cushionRestitution,(kind,contact)=>{
+        this.react(ball,'surprise',.22); this.recordBounce(ball,kind,contact);
       });
       return;
     }
@@ -330,7 +331,7 @@ export class PoolGame {
       if (side * ball.vx > 0) {
         ball.vx *= -cushionRestitution;
         this.react(ball, 'surprise', .22);
-        this.recordBounce(ball,'cushion');
+        this.recordBounce(ball,'cushion',side>0?'x+':'x-');
       }
     }
     if (Math.abs(ball.z) > zLimit) {
@@ -339,7 +340,7 @@ export class PoolGame {
       if (side * ball.vz > 0) {
         ball.vz *= -cushionRestitution;
         this.react(ball, 'surprise', .22);
-        this.recordBounce(ball,'cushion');
+        this.recordBounce(ball,'cushion',side>0?'z+':'z-');
       }
     }
   }
@@ -476,15 +477,36 @@ export class PoolGame {
   }
 
   trace(ball) {
-    if (!this.shot.traces.has(ball.id)) this.shot.traces.set(ball.id,{cushions:0,bumpers:0,deflected:false,waveInduced:false,merged:false});
+    if (!this.shot.traces.has(ball.id)) this.shot.traces.set(ball.id,{cushions:0,bumpers:0,deflected:false,waveInduced:false,merged:false,contacts:new Set()});
     return this.shot.traces.get(ball.id);
   }
 
-  recordBounce(ball,kind) {
+  releaseBounceContacts(ball) {
+    const contacts=this.shot?.traces.get(ball.id)?.contacts;
+    if(!contacts?.size) return;
+    const {halfWidth,halfLength,arena}=this.settings;
+    const clearance=ball.radius+.09;
+    for(const contact of contacts) {
+      let distance;
+      if(contact==='x+') distance=halfWidth-ball.x;
+      else if(contact==='x-') distance=halfWidth+ball.x;
+      else if(contact==='z+') distance=halfLength-ball.z;
+      else if(contact==='z-') distance=halfLength+ball.z;
+      else if(contact==='rail') distance=boundaryAt(arena??getArena('classic'),ball.x,ball.z).distance;
+      else if(contact==='bumper') distance=Infinity;
+      else distance=Math.hypot(ball.x-contact.x,ball.z-contact.z)-contact.radius;
+      if(distance>clearance) contacts.delete(contact);
+    }
+  }
+
+  recordBounce(ball,kind,contact) {
     if (kind === 'cushion') this.onVisualCushion?.(ball);
     if (!this.shot || kind==='crater') return;
     if (kind === 'cushion' && ball.id === this.launchId && !this.shot.contacted) this.shot.banked = true;
-    this.trace(ball)[kind==='bumper'?'bumpers':'cushions']++;
+    const trace=this.trace(ball),surface=contact??(kind==='bumper'?'bumper':'rail');
+    if(trace.contacts.has(surface)) return;
+    trace.contacts.add(surface);
+    trace[kind==='bumper'?'bumpers':'cushions']++;
   }
 
   recordMerge(a,b,event,result,threatenedBefore) {
@@ -513,7 +535,13 @@ export class PoolGame {
       this.onProgress({type:'merge',...combined,value:event.value,award:event.award,score:this.score,ultimate:!!event.ultimate,
         wave:!!event.shockwave,power:shot.power,z:event.z,panicWave,shotMerges:shot.merges,shotWaves:shot.waves,independentPairs:shot.independent});
       shot.traces.delete(a.id); shot.traces.delete(b.id);
-      if(result) shot.traces.set(result.id,combined);
+      if(result) {
+        // A paid parent rebound cannot count again in a later chain merge.
+        // Preserve only a genuinely new rebound recorded for the child itself.
+        const own=shot.traces.get(result.id);
+        shot.traces.set(result.id,{...combined,cushions:own?.cushions??0,bumpers:own?.bumpers??0,
+          contacts:own?.contacts??new Set()});
+      }
     }
     this.reportBoard();
   }
@@ -672,9 +700,9 @@ export class PoolGame {
     if (closing >= 0) return;
     if (this.shot && closing < -.01) {
       const ta=this.trace(a),tb=this.trace(b);
-      const cushions=Math.max(ta.cushions,tb.cushions),bumpers=Math.max(ta.bumpers,tb.bumpers),waveInduced=ta.waveInduced||tb.waveInduced;
-      Object.assign(ta,{cushions,bumpers,waveInduced,deflected:true});
-      Object.assign(tb,{cushions,bumpers,waveInduced,deflected:true});
+      const waveInduced=ta.waveInduced||tb.waveInduced;
+      Object.assign(ta,{waveInduced,deflected:true});
+      Object.assign(tb,{waveInduced,deflected:true});
     }
     if (closing < -.1) {
       this.react(a, 'surprise', .24);

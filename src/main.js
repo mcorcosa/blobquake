@@ -33,6 +33,7 @@ const host = document.querySelector('#canvas-host');
 const view = new PoolView(host,getArena(progression.selectedTable));
 game.onVisualCushion = ball => view.noteCushion(ball);
 const audio = new MergeAudio();
+view.onPressure = (kind, charge) => audio.playPressure(kind, charge);
 const trackerCells = roster.map(entry => {
   const cell = document.createElement('div');
   cell.className = 'tracker-cell';
@@ -47,6 +48,7 @@ const trackerCells = roster.map(entry => {
 let drag = null;
 let aim = null;
 let lastPhase;
+let lossVisible=false;
 let lastSpawnWarning;
 let lastStyleMessage;
 let lastScore;
@@ -103,18 +105,27 @@ function syncHud(candidate = game.launchCandidate()) {
     lastDiscoveryCount = game.discovered.size;
   }
 
-  if (game.phase !== lastPhase) {
-    gameOver.hidden = game.phase !== 'gameover';
-    if (game.phase === 'gameover') {
-      finalScore.textContent = game.score;
-      restart.focus();
-    }
+  const draining=game.phase==='gameover'&&!view.loss.complete;
+  // The model has already confirmed loss. Keep the final score authoritative
+  // while input and menu focus wait for the last visible drop.
+  const showLoss=game.phase==='gameover'&&view.loss.complete;
+  if(draining&&drag)clearDrag();
+  if(draining!==syncHud.wasDraining) {
+    progressionUi.boardsButton.disabled=draining;
+    progressionUi.bookButton.disabled=draining;
+    if(draining)progressionUi.beginShot();
+  }
+  if(showLoss!==lossVisible) {
+    lossVisible=showLoss;
+    gameOver.hidden=!showLoss;
+    if(showLoss){finalScore.textContent=game.score;restart.focus();}
   }
   const warning = game.spawnWarning && game.phase !== 'gameover';
   const message = styleMessage();
-  if (game.phase !== lastPhase || warning !== lastSpawnWarning || message !== lastStyleMessage || Boolean(candidate) !== syncHud.lastCandidate) {
+  if (game.phase !== lastPhase || warning !== lastSpawnWarning || message !== lastStyleMessage || Boolean(candidate) !== syncHud.lastCandidate || draining!==syncHud.wasDraining) {
     syncHud.lastCandidate = Boolean(candidate);
-    status.textContent = game.phase === 'gameover' ? 'Shooting circle blocked' :
+    syncHud.wasDraining=draining;
+    status.textContent = game.phase === 'gameover' ? (draining?'The circle is swallowing everything…':'Shooting circle blocked') :
       message || (candidate?.ghost ? (warning ? 'Shoot now - keep circle clear' : 'Shoot while blobs roll!') :
       warning ? 'Keep the shooting circle clear!' : game.phase === 'moving' ? 'Blobs rolling...' : 'Drag back, release - Keep circle clear');
     lastStyleMessage = message;
@@ -147,6 +158,7 @@ function updateDrag(event) {
 }
 
 function clearDrag() {
+  audio.updatePull(0);
   const pointerId = drag?.id;
   drag = null;
   aim = null;
@@ -170,7 +182,10 @@ view.canvas.addEventListener('pointerdown', event => {
 });
 
 view.canvas.addEventListener('pointermove', event => {
-  if (drag?.id === event.pointerId) updateDrag(event);
+  if (drag?.id === event.pointerId) {
+    updateDrag(event);
+    audio.updatePull(aim?.power ?? 0);
+  }
 });
 
 view.canvas.addEventListener('pointerup', event => {
@@ -252,11 +267,12 @@ function animate(now) {
   const bank = view.pendingImpactBank;
   const impact = view.takeImpact();
   if (!document.hidden) {
-    audio.playMerges(mergeEvents);
+    audio.playMerges(mergeEvents, game.shot?.discharged ? game.launchId : null);
     if (!mergeEvents.length) audio.playImpact(impact, bank);
     if (game.phase === 'moving') audio.updateRoll(game.balls);
   }
   view.render(game, aim, elapsed, mergeEvents, Boolean(drag), candidate);
+  audio.updateTransfer(view.transfer.clock);
   requestAnimationFrame(animate);
 }
 

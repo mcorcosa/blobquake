@@ -1,26 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { cues, recordings } from '../src/splashes.js';
+import { TransferClock, transferTiming } from '../src/wild-transfer.js';
+import { PoolView } from '../src/presentation.js';
 import { MergeAudio } from '../src/audio.js';
 
 function recordCues(currentTime = 0) {
   const audio = new MergeAudio();
-  const splashes = [];
+  const splashes = [], leads = [];
   audio.context = { state: 'running', currentTime };
-  audio.splash = (...parameters) => splashes.push(parameters);
-  return { audio, splashes };
+  audio.splash = (...parameters) => {
+    splashes.push(parameters);
+    if (['merge', 'wave', 'ultimate'].includes(parameters[0])) leads.push(parameters);
+  };
+  return { audio, splashes, leads };
 }
 
 test('one distinct bloom per merge, rising even if the next tier drops', () => {
-  const { audio, splashes } = recordCues();
+  const { audio, leads } = recordCues();
   audio.playMerges([{ value: 32, chain: 1 }, { value: 4, chain: 2 }]);
   audio.context.currentTime = .2;
   audio.playMerges([{ value: 4, chain: 3 }]);
-  assert.deepEqual(splashes.map(([kind]) => kind), ['wave', 'merge', 'merge']);
-  assert.ok(splashes[0][1] < splashes[1][1] && splashes[1][1] < splashes[2][1]);
-  assert.ok(splashes[0][3] < splashes[1][3] && splashes[1][3] < splashes[2][3]);
+  assert.deepEqual(leads.map(([kind]) => kind), ['wave', 'merge', 'merge']);
+  assert.ok(leads[0][1] < leads[1][1] && leads[1][1] < leads[2][1]);
+  assert.ok(leads[0][3] < leads[1][3] && leads[1][3] < leads[2][3]);
   audio.context.currentTime = 1;
   audio.playMerges([{ value: 4, chain: 1 }]);
-  assert.equal(splashes[3][3], splashes[0][3]);
+  assert.equal(leads[3][3], leads[0][3]);
 });
 
 test('a merge takes priority over an impact and respects mute and suspension', () => {
@@ -33,19 +40,45 @@ test('a merge takes priority over an impact and respects mute and suspension', (
   audio.setMuted(false);
   audio.context.state = 'suspended';
   audio.playMerges([{ value: 4 }]);
-  assert.equal(splashes.length, 1);
+  assert.deepEqual(splashes.map(([kind]) => kind), ['wave', 'swash']);
 });
 
-test('larger merges swell gently and Ultimate has its own sound', () => {
-  const { audio, splashes } = recordCues(10);
-  for (const value of [4, 32, 128, 4096]) {
+test('all eleven tiers gain weight and duration, including the fallback if the surge is unavailable', () => {
+  const { audio, splashes, leads } = recordCues(10);
+  for (let value = 4; value <= 4096; value *= 2) {
     audio.playMerges([{ value, ultimate: value === 4096 }]);
-    audio.context.currentTime += .025;
+    audio.context.currentTime += 1;
   }
-  assert.deepEqual(splashes.map(([kind]) => kind), ['merge', 'wave', 'wave', 'ultimate']);
-  const volumes = splashes.map(([, , volume]) => volume);
-  assert.ok(volumes.every((v, i) => i === 0 || v > volumes[i - 1]));
-  assert.ok(volumes.reduce((a, b) => a + b) * .52 < 1);
+  assert.equal(leads.length, 11);
+  assert.equal(leads.at(-1)[0], 'ultimate');
+  assert.equal(splashes.filter(([kind]) => kind === 'flourish').length, 1);
+  const swashes = splashes.filter(([kind]) => kind === 'swash');
+  assert.equal(swashes.length, 11);
+  let previousDuration = 0, previousVolume = 0;
+  for (const [kind, , volume, rate, tier] of swashes) {
+    const [start, end] = cues[kind].cuts[tier];
+    const duration = (end - start) / rate;
+    assert.ok(volume > previousVolume && duration > previousDuration);
+    previousDuration = duration;
+    previousVolume = volume;
+  }
+});
+
+test('mixed same-frame chain keeps all four glugs and the lead tops out at one octave', () => {
+  const { audio, leads } = recordCues();
+  audio.playMerges([4, 8, 16, 32].map((value, i) => ({ value, chain: i + 1 })));
+  assert.equal(leads.length, 4);
+  for (let chain = 5; chain <= 12; chain++) {
+    audio.context.currentTime += .4;
+    audio.playMerges([{ value: chain === 6 ? 4096 : 8, ultimate: chain === 6, chain }]);
+  }
+  assert.equal(leads.length, 12);
+  const base = leads[0][3];
+  leads.forEach(([kind, , , rate], i) => {
+    assert.deepEqual(cues[kind].cuts[0], cues.merge.cuts[0]);
+    assert.ok(rate <= 2 * base);
+    if (i > 0) assert.ok(i <= 6 ? rate > leads[i - 1][3] : rate === leads[i - 1][3]);
+  });
 });
 
 test('quick consecutive launches follow power, while contacts share one debounce', () => {
@@ -64,11 +97,11 @@ test('quick consecutive launches follow power, while contacts share one debounce
 });
 
 test('long chains cap scheduled lag and active source count', () => {
-  const { audio, splashes } = recordCues(10);
+  const { audio, leads } = recordCues(10);
   audio.playMerges(Array.from({ length: 20 }, (_, i) => ({ value: 4, chain: i + 1 })));
-  assert.equal(splashes.length, 4);
-  assert.equal(new Set(splashes.map(([, start]) => start)).size, splashes.length);
-  assert.ok(splashes.every(([, start]) => start <= 10.22));
+  assert.equal(leads.length, 4);
+  assert.equal(new Set(leads.map(([, start]) => start)).size, leads.length);
+  assert.ok(leads.every(([, start]) => start <= 10.22));
   const real = new MergeAudio();
   for (let i = 0; i < 28; i++) real.active.add({ stop() {} });
   real.splash('roll', 0, .1, 1);
@@ -83,6 +116,7 @@ test('rolling follows the fastest blob, yields to impacts and goes quiet at rest
   audio.updateRoll(fast);
   audio.updateRoll(fast);
   assert.equal(splashes.length, 1);
+  assert.ok(Math.abs(20 * Math.log10(splashes[0][2] / .185) + 3) < .01);
   const fastInterval = audio.nextRoll;
   audio.context.currentTime = .2;
   audio.updateRoll([{ vx: 1, vz: 0 }]);
@@ -104,65 +138,190 @@ test('rolling follows the fastest blob, yields to impacts and goes quiet at rest
   assert.deepEqual(splashes.map(([kind]) => kind), ['roll', 'roll', 'hit']);
 });
 
-test('splash voices reuse bounded PCM with rounded attacks and stop on persistent mute', () => {
-  const storage = new Map();
-  globalThis.window = { localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } };
-  try {
-    const audio = new MergeAudio();
-    const nodes = [];
-    audio.context = {
-      state: 'running', currentTime: 0,
-      createBuffer(channels, size, rate) {
-        assert.equal(channels, 1);
-        assert.equal(rate, 24000);
-        const samples = new Float32Array(size);
-        return { getChannelData: () => samples };
-      },
+test('the six WAVs contain every selected cut', () => {
+  const durations = {};
+  for (const [clip, url] of Object.entries(recordings)) {
+    const wav = readFileSync(url);
+    assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
+    const format = wav.indexOf('fmt ') + 8;
+    const byteRate = wav.readUInt32LE(format + 8);
+    durations[clip] = wav.readUInt32LE(wav.indexOf('data') + 4) / byteRate;
+  }
+  assert.equal(Object.keys(durations).length, 6);
+  for (const { clip, cuts } of Object.values(cues)) {
+    for (const [start, end] of cuts) assert.ok(start >= 0 && end > start && end <= durations[clip]);
+  }
+});
+
+test('pull reacts only to increasing power and never loops on hold or jitter', () => {
+  const { audio, splashes } = recordCues();
+  for (const power of [.05, .2, .22, .21, .22, .22, .87, .84, .89]) {
+    audio.updatePull(power);
+    audio.context.currentTime += .2;
+  }
+  assert.equal(splashes.length, 2);
+  assert.ok(splashes[1][2] > splashes[0][2] && splashes[1][3] > splashes[0][3]);
+  audio.updatePull(0);
+  audio.updatePull(.2);
+  assert.equal(splashes.length, 3);
+});
+
+test('lettering cues follow visible travel and arrival, skipping a cancelled gain', () => {
+  const { audio, splashes } = recordCues();
+  const view = { styleShown: 3, viewWidth: 350, gaugeSocket: { dialBottom: 46 },
+    onPressure: (kind, charge) => audio.playPressure(kind, charge) };
+  const fly = charge => ({ charge, age: 0, x: 25, y: 200, node: { style: {}, children: [], remove() {} } });
+  const tick = (charge, dt) => PoolView.prototype.updateStyleFlights.call(view, { charge }, dt);
+  view.styleFlights = [fly(4)];
+  tick(4, .14);
+  assert.equal(splashes.length, 0);
+  tick(4, .09);
+  tick(4, .41);
+  assert.deepEqual(splashes.map(x => x[0]), ['flight']);
+  tick(4, .07);
+  view.styleFlights.push(fly(5));
+  tick(5, .25);
+  tick(5, .46);
+  tick(5, .08);
+  assert.deepEqual(splashes.map(x => x[0]), ['flight', 'gulp', 'flight', 'gulp', 'full']);
+  assert.ok(splashes[3][3] > splashes[1][3]);
+  view.styleShown = 2;
+  view.styleFlights.push(fly(3));
+  tick(3, .22);
+  tick(1, .49);
+  assert.equal(splashes.length, 6);
+});
+
+test('one comet and bloom follow both transfer speeds, interrupted flights never bloom', () => {
+  for (const quick of [false, true]) {
+    const { audio, splashes } = recordCues();
+    const game = { phase: 'ready', wildBall: {} };
+    const clock = new TransferClock();
+    const tick = dt => { clock.update(game, dt, quick); audio.updateTransfer(clock); };
+    tick(0);
+    tick(.16);
+    assert.deepEqual(splashes.map(x => x[0]), ['comet']);
+    tick(quick ? .11 : transferTiming.arrival - .16);
+    tick(.05);
+    assert.deepEqual(splashes.map(x => x[0]), ['comet', 'bloom']);
+    game.wildBall = {};
+    tick(0);
+    tick(.15);
+    game.phase = 'moving';
+    tick(.15);
+    tick(2);
+    assert.equal(splashes.length, 3);
+  }
+});
+
+test('only the merge using the discharged Wild launch ID gets a suction burst', () => {
+  const { audio, splashes } = recordCues();
+  audio.playMerges([1, 2, 3].map(id => ({ value: 4, sources: [{ id }, { id: id + 20 }] })), 22);
+  assert.equal(splashes.filter(x => x[0] === 'suction').length, 1);
+  audio.setMuted(true);
+  const before = splashes.length;
+  audio.updatePull(.8);
+  audio.playPressure('gulp', 5);
+  audio.updateTransfer({ seen: {}, active: true, age: .21 });
+  audio.playMerges([{ value: 4, sources: [{ id: 22 }] }], 22);
+  assert.equal(splashes.length, before);
+});
+
+test('only Ultimate adds the stereo surge and it keeps the rising chain lead', () => {
+  const { audio, splashes, leads } = recordCues();
+  audio.buffers.set('surge', {});
+  audio.playMerges([{ value: 2048, chain: 4 }, { value: 4096, chain: 5, ultimate: true }]);
+  assert.deepEqual(splashes.map(([kind]) => kind), ['wave', 'swash', 'wobble', 'ultimate', 'surge']);
+  assert.ok(leads[1][3] > leads[0][3]);
+  assert.equal(splashes.at(-1)[1], leads[1][1]);
+  const wav = readFileSync(recordings.surge);
+  assert.equal(wav.readUInt16LE(22), 2);
+  const rate = wav.readUInt32LE(24);
+  const samples = wav.subarray(wav.indexOf('data') + 8);
+  const monoEnergy = (from, to) => {
+    let sum = 0;
+    for (let i = Math.round(from * rate); i < Math.round(to * rate); i++) {
+      const mono = (samples.readInt16LE(4 * i) + samples.readInt16LE(4 * i + 2)) / 65536;
+      sum += mono * mono;
+    }
+    return sum / ((to - from) * rate);
+  };
+  const burst = monoEnergy(0, .35);
+  const tails = monoEnergy(1, 2);
+  const bloop = monoEnergy(2.54, 2.80);
+  assert.ok(burst > tails && tails > bloop && bloop > .0001);
+  assert.ok(monoEnergy(2.38, 2.50) < bloop / 4);
+});
+
+test('release waits for first decode, unrelated failures stay silent and mute cancels active clips', async () => {
+  const storage = new Map(), nodes = [];
+  globalThis.window = {
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    async fetch(url) {
+      if (url === recordings.roll) throw Error('unavailable');
+      return { ok: true, arrayBuffer: async () => url };
+    },
+    AudioContext: class {
+      currentTime = 0;
+      state = 'suspended';
+      async resume() { this.state = 'running'; }
+      async decodeAudioData(url) {
+        if (url === recordings.hit) throw Error('invalid recording');
+        return { url };
+      }
+      createDynamicsCompressor() { return { threshold: {}, connect() {} }; }
+      createGain() {
+        return {
+          gain: { setValueAtTime() {}, linearRampToValueAtTime() {} },
+          connect: next => next, disconnect() {},
+        };
+      }
       createBufferSource() {
         const node = {
           playbackRate: {}, connect: gain => gain, disconnect() {},
-          start() {}, stop() { this.stopped = true; },
+          start(time, offset, duration) { this.startAt = [time, offset, duration]; },
+          stop() { this.stopped = true; },
         };
         nodes.push(node);
         return node;
-      },
-      createGain: () => ({ gain: {}, connect() {}, disconnect() {} }),
-    };
-    for (const kind of ['roll', 'roll', 'launch', 'hit', 'bank', 'merge', 'wave', 'ultimate']) {
-      audio.splash(kind, 0, .1, 1);
-    }
-    audio.splash('roll', 0, .1, 1, 1);
-    audio.splash('roll', 0, .1, 1, 2);
-    assert.equal(audio.buffers.size, 9);
-    assert.equal(new Set([nodes[0], nodes[8], nodes[9]].map(node => node.buffer.getChannelData(0).length)).size, 3);
-    assert.equal(nodes[0].buffer, nodes[1].buffer);
-    assert.equal(nodes[0].playbackRate.value, 1);
-    for (const buffer of audio.buffers.values()) {
-      const pcm = buffer.getChannelData(0);
-      assert.ok(pcm.every(x => Math.abs(x) <= 1) && pcm.some(x => Math.abs(x) > .5));
-      assert.ok(pcm[0] === 0 && Math.abs(pcm.at(-1)) < .001);
-      assert.ok(pcm.subarray(0, 24).every(x => Math.abs(x) < .02), 'soft first millisecond');
-      // Two cascaded 2 kHz high-passes distinguish clear water detail
-      // from both the original scratchy splash and the muted revision.
-      const k = 1 - Math.exp(-2 * Math.PI * 2000 / 24000);
-      let energy = 0, highs = 0, low = 0, mid = 0;
-      for (const x of pcm) {
-        low += k * (x - low);
-        mid += k * (x - low - mid);
-        energy += x * x;
-        highs += (x - low - mid) ** 2;
       }
-      const trebleDb = 10 * Math.log10(highs / energy);
-      assert.ok(trebleDb > -27 && trebleDb < -17, 'relative treble ' + trebleDb + ' dB');
-    }
+    },
+  };
+  try {
+    const audio = new MergeAudio();
+    audio.unlock();
+    audio.playLaunch(1);
+    assert.equal(nodes.length, 0);
+    await audio.ready;
+    assert.equal(nodes.length, 1);
+    assert.equal(nodes[0].buffer.url, recordings.launch);
+    assert.ok(nodes[0].startAt[1] > 0 && nodes[0].startAt[2] > 0);
+    audio.context.currentTime = .2;
+    audio.updateRoll([{ vx: 10, vz: 0 }]);
+    audio.playImpact(.8);
+    assert.equal(nodes.length, 1);
+    audio.playMerges([{ value: 4, chain: 1 }, { value: 16, chain: 2 }]);
+    assert.equal(nodes.length, 3);
+    assert.equal(nodes[1].buffer, nodes[2].buffer);
+    assert.equal(nodes[1].startAt[1], nodes[2].startAt[1]);
+    assert.ok(nodes[2].playbackRate.value > nodes[1].playbackRate.value);
     nodes[0].onended();
-    assert.equal(audio.active.size, 9);
+    assert.equal(audio.active.size, 2);
+    audio.playMerges([{ value: 4096, chain: 3, ultimate: true }]);
+    assert.equal(nodes.at(-1).buffer.url, recordings.surge);
+    assert.equal(nodes.at(-1).startAt[2], 2.86);
     audio.setMuted(true);
     assert.ok(nodes.slice(1).every(node => node.stopped));
     assert.equal(audio.active.size, 0);
     assert.equal(new MergeAudio().muted, true);
     audio.setMuted(false);
-    assert.equal(new MergeAudio().muted, false);
+    const fresh = new MergeAudio();
+    assert.equal(fresh.muted, false);
+    fresh.unlock();
+    fresh.playLaunch(.9);
+    fresh.stop();
+    await fresh.ready;
+    assert.equal(nodes.length, 5, 'restart cancelled the pending launch');
   } finally {
     delete globalThis.window;
   }

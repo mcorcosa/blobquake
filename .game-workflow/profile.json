@@ -9,6 +9,12 @@
     "docs/QUESTIONS.md",
     "docs/PLAYER-MOTIVATION.md",
     "package.json",
+    "../docs/handoffs/2026-12-21-blobquake-aim-target-reactions.md",
+    "../docs/handoffs/2026-12-21-blobquake-living-idles.md",
+    "../docs/handoffs/2026-12-21-blobquake-stack-boards-achievements.md",
+    "../docs/handoffs/2026-12-21-blobquake-recordings.md",
+    "../docs/handoffs/2026-12-21-blobquake-paced-xp-board-milestones.md",
+    "../docs/handoffs/2026-12-21-blobquake-liquid-fusion-push.md",
     "../docs/handoffs/2026-12-21-blobquake-liquid-fusion-odometer.md",
     "../docs/handoffs/2026-12-21-blobquake-flow-shots-and-style.md",
     "../docs/handoffs/2026-12-21-blobquake-sound.md",
@@ -84,7 +90,7 @@
     "20 December 2026, owner: Previously approved achievement-only cosmetics (MP3D-031), later superseded by MP3D-032.",
     "20 December 2026, owner: Achievement XP raises persistent player level and automatically unlocks tables at certain levels. Tables only; MP3D-032 supersedes stars, shop, coins and cosmetic rewards (MP3D-029–031).",
     "20 December 2026, owner via Creative Manager: Selected Sticker Preview #4 and authorized implementation in the Plum & Lime palette (MP3D-033).",
-    "20 December 2026, owner: Approved initial 60 one-time achievements/6000 XP, 20 cumulative player levels and eight automatic table unlocks for implementation (MP3D-034).",
+    "20 December 2026, owner: Approved initial 60 one-time achievements/6000 XP, 20 cumulative levels and eight automatic unlocks (MP3D-034); curve and catalog scope superseded by MP3D-055, original IDs/awards/unlock order retained.",
     "20 December 2026, owner via Art Director: Approved the final eleven-creature lineup and requested in-game update (MP3D-035). Earlier provisional color/personality mappings superseded.",
     "20 December 2026, owner via Creative Manager: Approved Style Pressure option B with scoring up to ×2 and post-discharge meter ×1.4 (MP3D-036); original full-meter pull/blast superseded by MP3D-043.",
     "20 December 2026, owner via Art Director: Remove decorative spots and strengthen body emission/floor glow with blob size (MP3D-037).",
@@ -103,12 +109,15 @@
     "20 December 2026, owner: Improve animations, feedback, feel and spectacle within presentation-only scope, preserving gameplay (MP3D-050).",
     "21 December 2026, owner: Permit pulsing nonphysical NEXT ghost to be aimed and released immediately to hit moving blobs, refining ordinary settled launch timing in MP3D-003/023 (MP3D-051).",
     "21 December 2026, owner: Initially increased ordinary and merge splashes and requested chunky blobby font/visible feats melting into meter (MP3D-052); MP3D-054 later quiets travel and non-merge impact droplets with size and expected count proportional to source radius, retaining merge/wave emphasis.",
-    "21 December 2026, owner via Sound Manager: Wetter and more satisfying launch, rolling, collision, merge and related sounds; rejected rough then too-muffled mixes, refined toward clearer soft semi-liquid jelly (MP3D-053).",
-    "21 December 2026, owner: Approved liquid fusion, elastic rail compression/ripples, chain lighting/Echo, near-miss flinch/relaxation, odometer, lingering wet droplets and refined ordinary travel/non-merge impact spray to smaller/fewer droplets proportional to source radius (MP3D-054)."
+    "21 December 2026, owner via Sound Manager: Wetter and more satisfying sounds; rejected synthesized mixes, preferred recorded cues 1/4/5/7 for trial and requested quieter rolling, larger size-scaled splash, rising chain pitch and deep liquid Ultimate aftermath (MP3D-053).",
+    "21 December 2026, owner: Approved liquid fusion, elastic rail compression/ripples, chain lighting/Echo, near-miss flinch/relaxation, odometer, lingering wet droplets and refined ordinary travel/non-merge impact spray to smaller/fewer droplets proportional to source radius (MP3D-054).",
+    "21 December 2026, owner: Slower level progression targeting Infinity in 25–40 solid runs, map-specific achievements, recalculated levels while retaining XP, achievements and unlocked boards (MP3D-055). Exact thresholds provisional.",
+    "21 December 2026, owner: Give blobs living grounded idles and smooth transitions, holding actual rolling orientation; also worried/terrified shaking of an aimed-at blob (MP3D-056).",
+    "21 December 2026, owner via Art Director: Approved A Stack button and independent board selector/Achievements UI (MP3D-057, Q009 resolved)."
   ],
   "team": {
     "manager": "01a28e41-4bb3-7fb2-a4c0-ec80e3848fb1",
     "librarian": "01a28e55-45e8-7740-80de-efa81aa28d17"
   },
-  "notes": "21 December 2026: PM accepted local MP3D-054 proportional ordinary droplet correction, http://localhost:4178. Smaller/fewer travel and unlike/cushion contact drops scale size and expected count with actual source radius; wet dwell and merge/waves retained. 38 focused checks, PM source/served/result hash and unlike capture; 704 paths drops 2290→825, 96 unequal hits both bodies combined 1654→491. Prior fusion/odometer/elastic/near-miss presentation and gameplay parity verified in separate earlier evidence within the same handoff. Flow MP3D-051, real score/XP, Wild/Ultimate windows preserved. MP3D-053 clearer soft jelly sound, seven revised audio checks, PM audio/test prefixes, Clear.html comparison. Exact tuning provisional and desktop emulation only. Q003 physical frame pacing and historic post-settle interval open. MP3D-047 P0–P4 incl Shot of the Run await approval (Q008). Owner feel/listening and balance pending. Last verified hosted Havoc through MP3D-050 df100926/run 50666529369; latest revisions local only. Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions. See docs/README.md and docs/QUESTIONS.md. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
+  "notes": "21 December 2026: PM accepted local MP3D-056 aim-target worry→terror/grounded shiver refinement, http://localhost:4178. First reachable existing target incl one bank/direct beyond dots/ghost/Wild, easing on retarget/cancel/release and actual impact priority; exact tuning provisional. Worker 53 checks, PM eight hashes, 160 prediction/live targets/skips across eight arenas, unchanged dot digest and 840 view frames at 30/60/120Hz with no position/roll change. Living idles, Stack selector/Achievements MP3D-057 (Q009 resolved), recorded wet audio/crescendo/Ultimate MP3D-053, and paced XP MP3D-055 retained. No game rules changed. Owner feel/listening, actual phone and real-run pacing pending. Q003 physical pacing, Q008 motivation proposal open. Last verified hosted through MP3D-054 4cca070/run 50851713123; current work local only. Pages https://mcorcosa.github.io/blobquake/ and Actions https://github.com/mcorcosa/blobquake/actions. See docs/README.md and docs/QUESTIONS.md. Preserve workflow ID merge-pool-3d and actual Merge Pool 3D folder."
 }

@@ -141,20 +141,20 @@ export function findArenaPoint(arena, radius, zone, balls = [], gap = 0) {
 // Resolve wall and solid circular obstacle contacts using the same outline used by the mesh.
 export function resolveArenaContact(arena, ball, restitution, onBounce) {
   const originalX=ball.x,originalZ=ball.z;
-  function resolve(nx, nz, overlap, kind, elasticity) {
+  function resolve(nx, nz, overlap, kind, elasticity, contact) {
     ball.x += nx * overlap;
     ball.z += nz * overlap;
     const closing = ball.vx * nx + ball.vz * nz;
     if (closing >= -1e-8) return;
     ball.vx -= (1 + elasticity) * closing * nx;
     ball.vz -= (1 + elasticity) * closing * nz;
-    onBounce(kind);
+    onBounce(kind,contact);
   }
   for (let pass = 0; pass < 3; pass++) {
     let corrected=false;
     const edge = boundaryAt(arena, ball.x, ball.z);
     if (edge.distance < ball.radius - 1e-8) {
-      resolve(edge.nx, edge.nz, ball.radius - edge.distance, 'cushion', restitution);
+      resolve(edge.nx, edge.nz, ball.radius - edge.distance, 'cushion', restitution, 'rail');
       corrected=true;
     }
     for (const obstacle of arena.obstacles) {
@@ -162,7 +162,7 @@ export function resolveArenaContact(arena, ball, restitution, onBounce) {
       const distance = Math.hypot(dx, dz), reach = obstacle.radius + ball.radius;
       if (distance < reach - 1e-8) {
         resolve(distance > 1e-8 ? dx / distance : 0, distance > 1e-8 ? dz / distance : 1,
-          reach - distance, obstacle.kind, obstacle.kind === 'bumper' ? .98 : restitution);
+          reach - distance, obstacle.kind, obstacle.kind === 'bumper' ? .98 : restitution, obstacle);
         corrected=true;
       }
     }

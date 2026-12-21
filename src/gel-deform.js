@@ -21,11 +21,54 @@ export function deformGelAxis(x, y, z, along, height, cross, bend, ground, targe
   );
 }
 
+// A cached float texture supplies the destination expression's actual sculpt
+// and normals. Indexed vertex IDs match the common spherical topology. The
+// conditional avoids any vertex fetch in ordinary settled/rolling frames.
+export const faceMorphVertexShader = `
+  uniform sampler2D faceMorphGeometry;
+  uniform int faceMorphRows;
+  uniform float faceGeometryMix;
+  vec3 faceMorphPosition(vec3 p) {
+    if (faceGeometryMix <= .00001) return p;
+    ivec2 at=ivec2(gl_VertexID % 256, gl_VertexID / 256);
+    return mix(p,texelFetch(faceMorphGeometry,at,0).xyz,faceGeometryMix);
+  }
+  vec3 faceMorphNormal(vec3 n) {
+    if (faceGeometryMix <= .00001) return n;
+    ivec2 at=ivec2(gl_VertexID % 256, gl_VertexID / 256+faceMorphRows);
+    return normalize(mix(n,texelFetch(faceMorphGeometry,at,0).xyz,faceGeometryMix));
+  }
+`;
+
+export const faceBlendFragmentShader = `
+  uniform sampler2D faceNextMap;
+  uniform sampler2D faceNextSurface;
+  uniform float faceSkinMix;
+  vec4 faceColorSample(sampler2D original, vec2 at) {
+    vec4 from=texture2D(original,at);
+    if(faceSkinMix <= .00001) return from;
+    return mix(from,texture2D(faceNextMap,at),faceSkinMix);
+  }
+  vec4 faceSurfaceSample(sampler2D original, vec2 at) {
+    vec4 from=texture2D(original,at);
+    if(faceSkinMix <= .00001) return from;
+    return mix(from,texture2D(faceNextSurface,at),faceSkinMix);
+  }
+`;
+
 export const gelVertexShader = `
   uniform mat3 gelToAxis;
   uniform mat3 gelFromAxis;
   uniform vec4 gelShape;
   uniform float gelGround;
+  uniform vec2 aimShiver;
+  float swayWeight(float y) {return clamp((y+.82)/1.64,0.0,1.0);}
+  vec3 shiverGel(vec3 p) {
+    if(dot(aimShiver,aimShiver)<.0000000001)return p;
+    float t=swayWeight(p.y);
+    p.xz+=aimShiver*t*t;
+    return p;
+  }
   bool gelIsAtRest() {
     return abs(gelShape.x - 1.0) + abs(gelShape.y - 1.0) + abs(gelShape.z - 1.0) + abs(gelShape.w) < 0.00005;
   }
@@ -46,7 +89,7 @@ export const gelVertexShader = `
   vec3 deformGelPoint(vec3 original) {
     vec3 p = gelToAxis * original;
     float lateral = inversesqrt(gelGround);
-    if (gelIsAtRest()) return gelFromAxis * vec3(p.x * lateral, p.y * gelGround, p.z * lateral);
+    if (gelIsAtRest()) return gelFromAxis * shiverGel(vec3(p.x * lateral, p.y * gelGround, p.z * lateral));
     float stretch = max(0.0, gelShape.x - 1.0);
     float compression = max(0.0, 1.0 - gelShape.x);
     float flatten = clamp((gelShape.z - gelShape.y) * 0.8 + (1.0 - gelShape.y) * 0.35, -0.30, 0.45);
@@ -56,7 +99,12 @@ export const gelVertexShader = `
     if (gelIsAtRest()) {
       vec3 original = gelToAxis * n;
       float lateral = sqrt(gelGround);
-      return normalize(gelFromAxis * vec3(original.x * lateral, original.y / gelGround, original.z * lateral));
+      vec3 adjusted=vec3(original.x*lateral,original.y/gelGround,original.z*lateral);
+      if(dot(aimShiver,aimShiver)>.0000000001) {
+        float y=(gelToAxis*p).y*gelGround;
+        if(y>-.82&&y<.82)adjusted.y-=dot(aimShiver,adjusted.xz)*2.0*swayWeight(y)/1.64;
+      }
+      return normalize(gelFromAxis * adjusted);
     }
     vec3 tangent = normalize(cross(abs(n.y) < 0.9 ? vec3(0.,1.,0.) : vec3(1.,0.,0.), n));
     vec3 bitangent = cross(n, tangent);
@@ -87,10 +135,11 @@ export function newGelUniforms() {
     gelFromAxis: { value: new THREE.Matrix3() },
     gelShape: { value: new THREE.Vector4(1, 1, 1, 0) },
     gelGround: { value: 1 },
+    aimShiver: { value: new THREE.Vector2() },
   };
 }
 
-export function updateGelUniforms(uniforms, orientation, motion, samples) {
+export function updateGelUniforms(uniforms, orientation, motion, samples, destination=null, mix=0) {
   alignment.setFromAxisAngle(yAxis, -motion.yaw).multiply(orientation);
   uniforms.gelToAxis.value.setFromMatrix4(rotation.makeRotationFromQuaternion(alignment));
   uniforms.gelFromAxis.value.copy(uniforms.gelToAxis.value).transpose();
@@ -104,7 +153,8 @@ export function updateGelUniforms(uniforms, orientation, motion, samples) {
   const verticalRest=stretch===0&&compression===0&&flatten===0;
   let support = 0;
   for (let i = 0; i < samples.length; i += 3) {
-    const x=samples[i],y=samples[i+1],z=samples[i+2];
+    let x=samples[i],y=samples[i+1],z=samples[i+2];
+    if(destination&&mix>0) {x+=(destination[i]-x)*mix;y+=(destination[i+1]-y)*mix;z+=(destination[i+2]-z)*mix;}
     const axisY=m[1]*x+m[4]*y+m[7]*z;
     if(verticalRest) {support=Math.max(support,-axisY);continue;}
     const axisZ=m[2]*x+m[5]*y+m[8]*z;
@@ -125,10 +175,17 @@ export function gelPhysicalMaterial(base, uniforms) {
   const material = base.clone();
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = gelVertexShader + shader.vertexShader
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = deformGelNormal(position, objectNormal);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = deformGelPoint(position);');
+    shader.vertexShader = faceMorphVertexShader + gelVertexShader + shader.vertexShader
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = deformGelNormal(faceMorphPosition(position), faceMorphNormal(objectNormal));')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = deformGelPoint(faceMorphPosition(position));');
+    const chunks=THREE.ShaderChunk;
+    shader.fragmentShader=faceBlendFragmentShader+shader.fragmentShader
+      .replace('#include <map_fragment>',chunks.map_fragment.replace('texture2D( map, vMapUv )','faceColorSample( map, vMapUv )'))
+      .replace('#include <emissivemap_fragment>',chunks.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )','faceColorSample( emissiveMap, vEmissiveMapUv )'))
+      .replace('#include <roughnessmap_fragment>',chunks.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )','faceSurfaceSample( roughnessMap, vRoughnessMapUv )'))
+      .replace('#include <lights_physical_fragment>',chunks.lights_physical_fragment.replace('texture2D( clearcoatMap, vClearcoatMapUv )','faceSurfaceSample( clearcoatMap, vClearcoatMapUv )').replace('texture2D( clearcoatRoughnessMap, vClearcoatRoughnessMapUv )','faceSurfaceSample( clearcoatRoughnessMap, vClearcoatRoughnessMapUv )'))
+      .replace('#include <transmission_fragment>',chunks.transmission_fragment.replace('texture2D( transmissionMap, vTransmissionMapUv )','faceSurfaceSample( transmissionMap, vTransmissionMapUv )'));
   };
-  material.customProgramCacheKey = () => 'blobquake-round-gel-1';
+  material.customProgramCacheKey = () => 'blobquake-round-gel-living-aim-3';
   return material;
 }

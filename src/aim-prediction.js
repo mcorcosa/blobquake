@@ -17,9 +17,28 @@ class AimSimulation extends PoolGame {
     }
   }
 
+  noteShooterContact(a,b) {
+    if(this.firstShooterContact||a.id!==this.shooterId&&b.id!==this.shooterId) return;
+    this.firstShooterContact={id:a.id===this.shooterId?b.id:a.id,deflections:this.shooterDeflections};
+  }
+
+  recordBounce(ball,kind,contact) {
+    if(ball.id===this.shooterId&&!this.firstShooterContact)this.shooterDeflections++;
+    super.recordBounce(ball,kind,contact);
+  }
+
+  rebound(a,b,nx,nz,overlap) {
+    if((b.vx-a.vx)*nx+(b.vz-a.vz)*nz<0)this.noteShooterContact(a,b);
+    super.rebound(a,b,nx,nz,overlap);
+  }
+
   merge(i, j, value) {
-    const source = [this.balls[i], this.balls[j]].find(ball => ball.id === this.shooterId);
-    if (source) this.mergePoint = { x: source.x, z: source.z };
+    const a=this.balls[i],b=this.balls[j];
+    const source = a.id===this.shooterId?a:b.id===this.shooterId?b:null;
+    if (source) {
+      this.noteShooterContact(a,b);
+      this.mergePoint = { x: source.x, z: source.z };
+    }
     super.merge(i, j, value);
   }
 }
@@ -31,8 +50,14 @@ export const aimOutgoingDistance = 1.35;
 export const aimDotLimit = 21;
 const maxPredictionSteps = 480;
 
-export function predictShot(game, aim, candidate = game.launchCandidate()) {
-  if (!candidate || !aim) return [];
+export function predictShot(game,aim,candidate=game.launchCandidate()) {
+  return predictShotTrace(game,aim,candidate).path;
+}
+
+// The full solver trace still drives the short visible guide. Contact identity
+// is captured in that same simulation, even when it lies beyond the dots.
+export function predictShotTrace(game, aim, candidate = game.launchCandidate()) {
+  if (!candidate || !aim) return {path:[],targetId:null};
   const sim = new AimSimulation({ settings: game.settings, random: () => 0 });
   sim.balls = game.balls.map(ball => ({ ...ball }));
   sim.nextId = game.nextId;
@@ -45,7 +70,8 @@ export function predictShot(game, aim, candidate = game.launchCandidate()) {
   sim.highest = game.highest;
   sim.charge = game.launchCharge;
   sim.shooterId = sim.currentId;
-  if (!sim.shoot(aim.dx, aim.dz, aim.power)) return [];
+  sim.shooterDeflections=0;
+  if (!sim.shoot(aim.dx, aim.dz, aim.power)) return {path:[],targetId:null};
   const shooter = sim.balls.find(ball => ball.id === sim.shooterId);
   const points = [{ x: shooter.x, z: shooter.z, step: 0, kind: 'start' }];
   const dt = game.settings.fixedStep;
@@ -65,7 +91,11 @@ export function predictShot(game, aim, candidate = game.launchCandidate()) {
     points.push({ x: shooter.x, z: shooter.z, step, kind: contact ? 'contact' : stopped ? 'stop' : 'travel' });
     if (stopped) break;
   }
-  return points;
+  const contact=sim.firstShooterContact;
+  // A contact following two or more rail/obstacle deflections is too remote
+  // from the deliberate aim cue. A predicted new chain body is not live yet.
+  const targetId=contact&&contact.deflections<=1&&game.balls.some(ball=>ball.id===contact.id)?contact.id:null;
+  return {path:points,targetId};
 }
 
 export function sampleAimPath(path, startGap, spacing = aimDotSpacing, limit = aimDotLimit) {
