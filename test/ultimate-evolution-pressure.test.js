@@ -40,13 +40,13 @@ test('two actual simultaneous Ultimates retarget growth once each without changi
   g.setTable('pinball');assert.equal(g.radiusScale,1);
 });
 
-test('Wild Ultimate and isolated prediction use actual boosted radii',()=>{
+test('Wild Nimbus chain Ultimate and isolated prediction use actual boosted radii',()=>{
   const g=new PoolGame({random:()=>0});g.ultimateCount=6;g.radiusScale=ultimateRadiusScale(6);g.highest=2048;
-  g.balls=[g.createBall(2,0,config.spawnZ),g.createBall(2048,0,1.6)];g.currentId=g.balls[0].id;g.charge=5;
+  g.balls=[g.createBall(2,0,config.spawnZ),g.createBall(1024,0,1.6),g.createBall(2048,0,-.7)];g.currentId=g.balls[0].id;g.charge=5;
   const before=JSON.stringify(g.balls),aim={dx:0,dz:-1,power:.65};
   const trace=predictShotTrace(g,aim);assert.equal(trace.targetId,g.balls[1].id);assert.equal(trace.path.at(-1).kind,'merge');
   assert.equal(JSON.stringify(g.balls),before);assert.equal(g.ultimateCount,6);
-  assert.ok(g.shoot(0,-1,.65));settle(g);assert.equal(g.ultimateCount,7);assert.equal(g.score,8192);near(g.radiusScale,ultimateRadiusScale(7));
+  assert.ok(g.shoot(0,-1,.65));settle(g);assert.equal(g.ultimateCount,7);assert.equal(g.score,12288);near(g.radiusScale,ultimateRadiusScale(7));
 });
 
 test('enlarged survivors remain legal in every arena, NEXT and glow grow, boosted framing holds',()=>{

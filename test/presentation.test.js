@@ -27,7 +27,7 @@ test('perspective fits both cushions and the apron and preserves raycast coordin
       maxX = Math.max(maxX, Math.abs(point.x));
       assert.ok(Math.abs(point.x) <= 1 - 5 / width + 1e-8 && Math.abs(point.y) <= 1 - 5 / height + 1e-8);
     }
-    if (width === 390) assert.ok(Math.abs((1 - maxX) * width / 2 - 2.5) < .1, 'near-full-width portrait fit');
+    if (width === 390) assert.ok((1 - maxX) * width / 2 <= 6.5, 'near-full-width portrait fit with enlarged dial');
     const near = new THREE.Vector3(3.72, .31, 6.92).project(camera);
     const far = new THREE.Vector3(3.72, .31, -6.92).project(camera);
     assert.ok(near.y < far.y, 'shooting end remains at the bottom');
@@ -72,7 +72,7 @@ test('all eight upright arenas fit their actual rails, gauge and largest far-edg
         maxX=Math.max(maxX,Math.abs(p.x));
         assert.ok(Math.abs(p.x)<=1-5/width+1e-8 && Math.abs(p.y)<=1-5/height+1e-8,`${arena.id} ${width}x${height} shell`);
       }
-      if (arena.id==='classic' && width===374) assert.ok(maxX*width>260);
+      if (arena.id==='classic' && width===374) assert.ok(maxX*width>255);
       const gauge=fitTwinElbows(camera,arena,width,height,gaugeAnchor(arena).project(camera));
       assert.ok(gauge.edge-gauge.scale*gauge.headroom>=0 && gauge.scale>0,`${arena.id} gauge`);
       const radius=radiusFor(2048),farZ=Math.min(...arena.outline.map(p=>p.z))+radius;

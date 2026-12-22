@@ -217,14 +217,13 @@ test('a stopped or slowly reversing survivor rolls downhill during a tip on all 
   }
 });
 
-test('sequential Ultimates, including Wild contact, play separate tips and settle without duplicate wave credits',()=>{
+test('sequential Ultimates, including a Wild Nimbus chain, play separate tips and settle without duplicate wave credits',()=>{
   const events=[];
   const game=new PoolGame({random:()=>0,onProgress:e=>events.push(e)});
-  game.charge=5;game.currentBall.z=1.42;
-  game.balls.push(game.createBall(2048,0,0));
-  assert.ok(game.shoot(0,-1,.3));
-  for(let i=0;i<240&&!game.ultimateTip;i++)game.step();
-  assert.equal(game.score,8192);
+  game.charge=5;game.balls.push(game.createBall(1024,0,1.6),game.createBall(2048,0,-.7));
+  assert.ok(game.shoot(0,-1,.65));
+  for(let i=0;i<2400&&!game.ultimateTip;i++)game.step();
+  assert.equal(game.score,12288);
   assert.ok(game.ultimateTip);
   // A second actual Ultimate occurs in the aftermath of the first.
   game.balls.push(game.createBall(2048,-1.1,-3),game.createBall(2048,1.1,-3));
@@ -234,9 +233,9 @@ test('sequential Ultimates, including Wild contact, play separate tips and settl
     if(active)assert.equal(game.currentId,null);
   }
   assert.equal(starts,2);
-  assert.equal(game.score,16384);
+  assert.equal(game.score,20480);
   assert.equal(events.filter(e=>e.type==='merge'&&e.ultimate).length,2);
-  assert.equal(events.filter(e=>e.type==='wave-end').length,2);
+  assert.equal(events.filter(e=>e.type==='wave-end').length,3);
   assert.equal(game.phase,'ready');
   assert.equal(game.ultimateTipAngle,0);
   assert.equal(game.ultimateTipPending,false);

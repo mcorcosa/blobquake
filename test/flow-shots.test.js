@@ -58,7 +58,7 @@ test('moving target really merges with an immediate follow-up, and aim predictio
 
 test('geometric temporary blockage cannot end the run or reroll; settling loads the locked candidate',()=>{
   let draws=0;const game=new PoolGame({random:()=>{draws++;return 0;}});
-  game.highest=2048;game.nextValue=256;
+  game.highest=2048;game.nextValue=256;game.secondNextValue=256;
   game.currentBall.z=1.5;
   const obstruction=game.createBall(2048,0,config.spawnZ,0,-.8);
   game.balls.push(obstruction);

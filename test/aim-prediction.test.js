@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PoolGame } from '../src/game.js';
+import { PoolGame, ultimateRadiusScale } from '../src/game.js';
 import { predictShot, sampleAimPath, aimLeadDistance, aimContactReach, aimOutgoingDistance, aimDotLimit } from '../src/aim-prediction.js';
 
 function scenario(targets = []) {
@@ -52,6 +52,25 @@ test('Wild Blob prediction treats an unequal collision as a terminating merge, i
   const bank=compareShot([[4,1.65,.3]],{dx:1,dz:-1,power:.85},5);
   assert.equal(bank.at(-1).kind,'merge');
   assert.ok(bank.some(p=>p.kind==='contact'));
+});
+
+test('Joker forecasts Quasar deflection, optional wall bank and later eligible merge at actual growth radii',()=>{
+  for(const stage of [0,6]){
+    const game=new PoolGame({random:()=>0});game.ultimateCount=stage;game.radiusScale=ultimateRadiusScale(stage);
+    const shooter=game.currentBall;shooter.radius=game.radiusFor(shooter.value);game.charge=5;
+    game.balls.push(game.createBall(2048,-1.4,2.1),game.createBall(4,1.9,-1.6));
+    const before=JSON.stringify(game),aim=straight(.8),path=predictShot(game,aim);
+    assert.equal(JSON.stringify(game),before);assert.equal(path.at(-1).kind,'merge');
+    assert.equal(path.filter(p=>p.kind==='contact').length,stage===6?2:1);
+    let impact;const merge=game.merge.bind(game);game.merge=(i,j,value)=>{impact={x:shooter.x,z:shooter.z};merge(i,j,value);};
+    assert.ok(game.shoot(aim.dx,aim.dz,aim.power));
+    for(const p of path.slice(1)){
+      game.step();const actual=p.kind==='merge'?impact:shooter;
+      assert.ok(Math.hypot(actual.x-p.x,actual.z-p.z)<1e-10,`stage ${stage}, step ${p.step}`);
+      if(p.kind==='contact')assert.equal(game.wildBall,shooter);
+    }
+    assert.equal(game.score,16);assert.equal(game.shot.banked,false);assert.equal(game.wildBall,undefined);
+  }
 });
 
 test('weak aim stops before a cushion; full power reaches the far end and returns along the live path', () => {

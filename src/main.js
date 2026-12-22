@@ -11,9 +11,12 @@ import { createScoreOdometer } from './score-reels.js';
 import { renderRunReport } from './run-report.js';
 import { createDiscoveryReveal } from './discovery-reveal.js';
 import { createPullJoystick, joystickRadius, measurePull, shotFromPull, pullColor } from './pull-joystick.js';
+import { journeyTiming, journeyPulse } from './journey-presentation.js';
+import { initializeAchievementRevision } from './save.js';
 
 let storage;
 try { storage = window.localStorage; } catch {}
+initializeAchievementRevision(storage);
 let progressionUi;
 let discoveryReveal;
 const legacyDiscoveries=loadDiscoveries(storage);
@@ -24,12 +27,13 @@ const progression = new PlayerProgression(storage, reward => {
   if (progressionUi && game.shotCount) audio.queueReward(progressionUi.noticeBatch);
 });
 const game = new PoolGame({
-  table:progression.selectedTable,
+  table:'classic',
   discovered: legacyDiscoveries,
   tierDiscovered: tierDiscoveries,
   onDiscover: discoveries => saveDiscoveries(storage,discoveries),
   onTierDiscover: (discoveries,entries,afterUltimate) => {
     saveTierDiscoveries(storage,discoveries);
+    progression.record({type:'tier-discovery',discoveries});
     discoveryReveal?.enqueue(entries,afterUltimate);
   },
   onProgress:event=>progression.record(event),
@@ -48,7 +52,7 @@ const gameOver = document.querySelector('#game-over');
 const restart = document.querySelector('#restart');
 const soundToggle = document.querySelector('#sound-toggle');
 const host = document.querySelector('#canvas-host');
-const view = new PoolView(host,getArena(progression.selectedTable));
+const view = new PoolView(host,getArena(game.tableId));
 const joystick = createPullJoystick();
 game.onVisualCushion = ball => view.noteCushion(ball);
 const audio = new MergeAudio();
@@ -64,9 +68,11 @@ const trackerCells = roster.map(entry => {
   cell.style.setProperty('--discovery-light',entry.light);
   const canvas = document.createElement('canvas');
   canvas.setAttribute('role', 'img');
+  const lock=document.createElement('span');lock.className='tracker-lock';lock.setAttribute('aria-hidden','true');
+  lock.innerHTML='<svg viewBox="0 0 16 18" fill="none"><path d="M4.6 8V5a3.4 3.4 0 0 1 6.8 0v3" stroke="#39214d" stroke-width="4" stroke-linecap="round"/><path d="M4.6 8V5a3.4 3.4 0 0 1 6.8 0v3" stroke="#fff1b7" stroke-width="1.9" stroke-linecap="round"/><rect x="1.9" y="7.2" width="12.2" height="9.4" rx="2.3" fill="#ffdc80" stroke="#39214d" stroke-width="1.6"/><path d="M8 10.1v3" stroke="#39214d" stroke-width="1.9" stroke-linecap="round"/></svg>';
   const burst=document.createElement('span');burst.className='discovery-burst';burst.setAttribute('aria-hidden','true');
   const mark=document.createElement('span');mark.className='discovery-mark';mark.setAttribute('aria-hidden','true');
-  cell.append(canvas,burst,mark);
+  cell.append(canvas,lock,burst,mark);
   tracker.append(cell);
   return { entry, cell, canvas, mark };
 });
@@ -84,6 +90,7 @@ let lastStyleMessage;
 let lastScore;
 let lastNext;
 let lastSecond;
+let lastPortraitStage;
 let lastNextScale;
 let lastDiscoveryCount = -1;
 let mergeChain = 0;
@@ -91,22 +98,15 @@ progressionUi = new ProgressionUI(progression,{
   canOpen:()=>game.phase!=='transition'&&!(game.phase==='gameover'&&!view.loss.complete),
   onOpen:()=>{clearDrag();audio.stop();audio.playMenu('open');},
   onMenu:kind=>audio.playMenu(kind),
-  hasActiveRun:()=>game.phase!=='gameover'&&(game.shotCount>0||game.score>0||game.balls.length>1),
-  onSwitch:arena=>{
-    clearJourneyVisual();
-    clearDrag();audio.stop();view.clear();mergeChain=0;
-    progressionUi.beginShot();
-    discoveryReveal.clear();game.setTable(arena.id);view.setTable(arena);syncHud();
-    audio.playMenu('switch');
-  },
 });
 progression.record({type:'discovery',count:game.discovered.size});
+progression.record({type:'tier-discovery',discoveries:game.tierDiscovered});
 
 function styleMessage() {
   const { shot, charge } = game;
   if (game.phase === 'gameover'||game.phase==='transition') return '';
   if (shot?.discharged) return 'Wild match! ×2 shot · ×1.4 next';
-  if (game.wildBall) return 'Wild Blob · Hit any blob!';
+  if (game.wildBall) return 'Wild Blob · Match anyone but Quasar!';
   if (charge === fullCharge) return 'Wild Blob ready next · ×2';
   return '';
 }
@@ -122,15 +122,16 @@ function syncHud(candidate = game.launchCandidate()) {
     lastScore = game.score;
   }
 
-  if (game.nextValue !== lastNext) {
-    drawBlobIcon(nextBall, game.nextValue, { sticker: true });
+  const portraitStage=game.ultimateCount,portraitStageChanged=portraitStage!==lastPortraitStage;
+  if (game.nextValue !== lastNext||portraitStageChanged) {
+    drawBlobIcon(nextBall, game.nextValue, { sticker: true,stage:portraitStage });
     nextBall.setAttribute('aria-label', `Next creature: ${evolution(game.nextValue).name}`);
     lastNext = game.nextValue;
     syncNextSize();
   } else if(game.radiusScale!==lastNextScale)syncNextSize();
 
-  if(game.secondNextValue!==lastSecond){
-    drawBlobIcon(secondNextBall,game.secondNextValue,{sticker:true});
+  if(game.secondNextValue!==lastSecond||portraitStageChanged){
+    drawBlobIcon(secondNextBall,game.secondNextValue,{sticker:true,stage:portraitStage});
     secondNextBall.setAttribute('aria-label',`Second upcoming creature: ${evolution(game.secondNextValue).name}`);
     lastSecond=game.secondNextValue;
   }
@@ -139,19 +140,21 @@ function syncHud(candidate = game.launchCandidate()) {
   const swapDisabled=game.phase==='transition'||game.phase==='gameover';
   if(swapButton.disabled!==swapDisabled)swapButton.disabled=swapDisabled;
 
-  if (game.discovered.size !== lastDiscoveryCount) {
+  if (game.discovered.size !== lastDiscoveryCount||portraitStageChanged) {
     tracker.style.setProperty('--progress', `${100 * game.discovered.size / roster.length}%`);
     for (const item of trackerCells) {
       const {entry,cell,canvas}=item;
       const revealed = game.discovered.has(entry.value);
-      if(item.revealed===revealed) continue;
+      if(item.revealed===revealed&&(!revealed||!portraitStageChanged)) continue;
       item.revealed=revealed;
       cell.classList.toggle('discovered', revealed);
-      canvas.setAttribute('aria-label', revealed ? entry.name : 'Undiscovered creature');
-      drawBlobIcon(canvas, entry.value, { revealed });
+      canvas.setAttribute('aria-label', revealed ? entry.name : 'Undiscovered creature, locked');
+      // Locked slots use the same body art with a presentation-only gray tint.
+      drawBlobIcon(canvas, entry.value, { stage:revealed?portraitStage:0 });
     }
     lastDiscoveryCount = game.discovered.size;
   }
+  lastPortraitStage=portraitStage;
 
   const draining=game.phase==='gameover'&&!view.loss.complete;
   // The model has already confirmed loss. Keep the final score authoritative
@@ -161,9 +164,8 @@ function syncHud(candidate = game.launchCandidate()) {
   const blockedControls=draining||game.phase==='transition';
   if(blockedControls!==syncHud.blockedControls) {
     syncHud.blockedControls=blockedControls;
-    progressionUi.boardsButton.disabled=blockedControls;
     progressionUi.bookButton.disabled=blockedControls;
-    if(draining)progressionUi.beginShot();
+    if(draining&&!progressionUi.noticeBatch?.completed)progressionUi.beginShot();
   }
   if(showLoss!==lossVisible) {
     lossVisible=showLoss;
@@ -319,46 +321,43 @@ restart.addEventListener('click', () => {
 });
 
 function clearJourneyVisual() {
-  journeyAnimation=null;view.journeyVisual=null;journeyBanner.hidden=true;
+  journeyAnimation=null;view.journeyVisual=null;journeyBanner.hidden=true;view.clearJourneyLight();
 }
 function beginJourneyVisual(journey) {
   clearDrag();progressionUi.beginShot();
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  journeyAnimation={journey,age:0,swapAt:reduced ? .16 : .68,landAt:reduced ? .23 : 1.28,duration:reduced ? .38 : 1.65,reduced,landed:false};
+  clearJourneyVisual();
+  journeyAnimation={journey,age:0,timing:journeyTiming(reduced),reduced};
   journeyBanner.hidden=false;
   document.querySelector('#journey-stage').textContent=`Stage ${journey.boardsReached}`;
-  document.querySelector('#journey-name').textContent=journey.name;
-  document.querySelector('#journey-carry').textContent=`${journey.carry.length} ${journey.carry.length===1?'blob':'blobs'} carried`;
+  const name=document.querySelector('#journey-name');
+  name.textContent=journey.name;
+  name.style.fontSize=`${Math.min(11,120/journey.name.length)}em`;
+  document.querySelector('#journey-carry').textContent='Fresh board';
+  if(!reduced)audio.playJourney('lift');
   return true;
 }
 game.onJourney=beginJourneyVisual;
+function showJourneyPulse(pulse,reduced=false) {
+  journeyBanner.style.setProperty('--journey-title-opacity',pulse.title);
+  journeyBanner.style.setProperty('--journey-title-scale',reduced?1:pulse.titleScale);
+}
 function advanceJourney(dt) {
   const animation=journeyAnimation;if(!animation)return;
-  const {journey,swapAt,landAt,duration,reduced}=animation;
+  const {journey,timing,reduced}=animation,{swapAt,duration}=timing;
   animation.age=Math.min(duration,animation.age+Math.max(0,dt));
   const {age}=animation;
   if(age>=swapAt&&!journey.committed) {
-    const orientations=new Map(journey.carry.map(({id})=>[id,view.rollStates.get(id)?.orientation.clone()]));
-    view.clear();game.commitJourney();view.setTable(journey.arena);
+    view.clear({preserveSingularity:true});game.commitJourney();view.setTable(journey.arena);
     view.styleShown=game.charge;view.previousPressure=game.charge;
-    view.trackMotion(game.balls);
-    for(const [id,orientation] of orientations)if(orientation){const state=view.rollStates.get(id);state.orientation.copy(orientation);state.gelDirty=true;}
+    if(!reduced){view.celebrateJourneyRim();audio.playJourney('reveal');}
     progressionUi.sync();syncNextSize();
   }
-  if(age>=landAt&&!animation.landed){
-    animation.landed=true;
-    if(!reduced){view.landJourney(game.balls);if(game.balls.length)audio.playImpact(.7,false);}
-  }
-  const arriving=journey.committed;
-  const progress=arriving?Math.min(1,(age-swapAt)/(landAt-swapAt)):age/swapAt;
-  view.journeyVisual={journey,arriving,progress,reduced};
-  const veil=Math.max(0,1-Math.abs(age-swapAt)/(reduced ? .13 : .24))*.88;
-  const titleOpacity=Math.min(1,age/(reduced ? .07 : .25),Math.max(0,(duration-age)/(reduced ? .08 : .22)));
-  journeyBanner.style.setProperty('--journey-veil',veil);
-  journeyBanner.style.setProperty('--journey-title-opacity',titleOpacity);
-  journeyBanner.style.setProperty('--journey-title-y',`${(1-titleOpacity)*-12}px`);
-  journeyBanner.style.setProperty('--journey-title-scale',.92+.08*titleOpacity);
-  if(age>=duration){game.finishJourney();clearJourneyVisual();}
+  const pulse=journeyPulse(age,timing);
+  if(reduced)pulse.title=1;
+  view.journeyVisual={journey,arriving:journey.committed,age,timing,pulse,reduced};
+  showJourneyPulse(pulse,reduced);
+  if(age>=duration){game.finishJourney();clearJourneyVisual();view.singularity.clear();}
 }
 
 let previousTime = performance.now();
@@ -402,7 +401,7 @@ function animate(now) {
   audio.updateVortex(view.loss, view.zoneWarning, elapsed);
   audio.updateRewards(mergeEvents, game.ultimateTip, game.settings.ultimateTipDuration);
   audio.updateGrowth(game);
-  audio.updateShooter(candidate, game.shotCount, game.phase === 'ready' && game.charge === fullCharge);
+  audio.updateShooter(candidate, game.shotCount, game.phase === 'ready' && !!game.wildBall);
   audio.updateTransfer(view.transfer.clock);
   requestAnimationFrame(animate);
 }

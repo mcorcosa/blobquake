@@ -4,6 +4,7 @@ import {PoolGame,config} from '../src/game.js';
 import {loadDiscoveries,saveDiscoveries,loadTierDiscoveries,saveTierDiscoveries,tierDiscoveryId} from '../src/roster.js';
 import {predictShotTrace} from '../src/aim-prediction.js';
 import {DiscoverySequence} from '../src/discovery-reveal.js';
+import {gradeRun} from '../src/run-report.js';
 const memory=()=>{const data=new Map();return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};};
 const ids=entries=>entries.map(({value,stage})=>tierDiscoveryId(value,stage));
 function settle(g){for(let i=0;i<2400&&g.phase==='moving';i++)g.step();assert.equal(g.phase,'ready');}
@@ -44,6 +45,29 @@ test('same-step double Ultimate records each exact surviving stage, including th
   const batches=[];const g=new PoolGame({discovered:[2,2048],onTierDiscover:(_,fresh)=>batches.push(ids(fresh))});
   g.balls=[...[-2.8,1.3].flatMap(z=>[-1.1,1.1].map(x=>g.createBall(2048,x,z))),g.createBall(2,0,-5.7)];g.currentId=null;g.phase='moving';g.highest=2048;
   g.step();assert.equal(g.ultimateCount,2);assert.deepEqual(batches,[['2048:1','2:1'],['2:2']]);assert.ok(!g.tierDiscovered.has('2048:2'));assert.equal(g.discovered.size,2);
+  assert.deepEqual([...g.runTierDiscovered],['2:0','2048:0','2048:1','2:1','2:2']);
+});
+
+test('run ledger counts already-known species and exact survivor tiers without loading lifetime history',()=>{
+  const saved=new Set(Array.from({length:33},(_,i)=>tierDiscoveryId(2**(i%11+1),Math.floor(i/11))));
+  const batches=[];const g=new PoolGame({random:()=>0,tierDiscovered:saved,onTierDiscover:(_,fresh)=>batches.push(ids(fresh))});
+  assert.deepEqual([...g.runTierDiscovered],['2:0']);assert.equal(gradeRun(g).evolutions,1);
+  // Represent creatures earned earlier in this run; their identities already
+  // exist in the lifetime save, but must count once again in the new run.
+  g.discoverTierValues([2,4,8,2048,4,4096]);
+  g.balls=[g.createBall(2048,-1.1,-5),g.createBall(2048,1.1,-5),g.createBall(2,-2,0),g.createBall(4,2,0),g.createBall(8,0,2)];
+  g.phase='moving';g.currentId=null;g.highest=2048;g.nextValue=16;g.secondNextValue=2;
+  g.step();assert.equal(g.ultimateCount,1);
+  assert.deepEqual([...g.runTierDiscovered],['2:0','4:0','8:0','2048:0','2:1','4:1','8:1']);
+  assert.equal(gradeRun(g).tier,2);assert.equal(batches.length,0);
+  settle(g);assert.equal(g.tableId,'crystal');assert.equal(g.currentBall.value,16);
+  assert.ok(g.runTierDiscovered.has('16:1'));assert.ok(!g.runTierDiscovered.has('16:0'));
+  g.discover(16);g.discover(4096);assert.equal(g.runTierDiscovered.size,8);assert.equal(batches.length,0);
+  assert.ok(g.shoot(0,1,.2));g.step();const before=[...g.runTierDiscovered];
+  g.swapNext();g.launchCandidate();predictShotTrace(g,{dx:0,dz:-1,power:.4});
+  assert.deepEqual([...g.runTierDiscovered],before);
+  g.reset();assert.equal(g.tableId,'classic');assert.deepEqual([...g.runTierDiscovered],['2:0']);
+  assert.deepEqual(g.tierDiscovered,saved);assert.equal(batches.length,0);
 });
 
 test('reveal queue staggers across slots, preserves repeated slot stage order, and clear discards stale animation',()=>{

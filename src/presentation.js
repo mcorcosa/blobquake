@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { config, radiusFor, fullCharge } from './game.js';
 import { createStyleGauge } from './style-gauge.js';
-import { fitTwinElbows } from './twin-elbows.js';
+import { fitTwinElbows,largerDialHeadroom } from './twin-elbows.js';
 import { createWildTransfer } from './wild-transfer.js';
 import { visualReward, layoutMergeAwards, mergeLightProfile } from './feedback.js';
 import { evolution, maxEvolution } from './roster.js';
@@ -18,6 +18,8 @@ import { newLivingIdle, updateLivingIdle } from './living-idle.js';
 import { newAimThreat, updateAimThreat } from './aim-threat.js';
 import { LossVortex } from './loss-vortex.js';
 import { ElasticCushion, createFusionBridge, fusionPose, fusionDuration, fusionBurstDelay, sweptNearMiss } from './liquid-presentation.js';
+import { journeyIntake } from './journey-presentation.js';
+import { Singularity, quasarBirth, quasarDuration } from './singularity.js';
 
 const tableStyle = Object.freeze({
   surround: .64,
@@ -115,15 +117,16 @@ export function fitPoolCamera(camera, width, height, arena = getArena('classic')
   const blobUpper = radius*s-farCenter*c+yLimit*(radius*c+farCenter*s)
     + radius*1.12*Math.hypot(1,yLimit);
   upper = Math.max(upper,blobUpper);
-  // The stacked dial and label need a little more vertical space on the
-  // shortest upright playfields. Keep the original framing whenever it fits.
-  const desiredHeadroom=Math.min(30,height*.18);
+  // The larger pressure face and existing hanging plate share the
+  // same strip; reserve only the extra projected height they need.
   const gaugeDepth=gauge.y*c+gauge.z*s, gaugeVertical=gauge.y*s-gauge.z*c;
   const projectedHeadroom=u=>{
     const distance=Math.max(horizontal,(u-lower)/(2*yLimit));
     const shift=(u+lower)/2;
     return (1-(gaugeVertical-shift)/(tangent*(distance-gaugeDepth)))*height/2;
   };
+  const railScale=gauge.x*height/(tangent*(Math.max(horizontal,(upper-lower)/(2*yLimit))-gaugeDepth)*290);
+  const desiredHeadroom=largerDialHeadroom(projectedHeadroom(upper),railScale,height);
   if(projectedHeadroom(upper)<desiredHeadroom) {
     let low=upper,high=upper+4;
     for(let i=0;i<16;i++) {
@@ -343,6 +346,7 @@ function maskGround(material, enabled) {
 
 export class PoolView {
   constructor(host, arena = getArena('classic')) {
+    this.singularity=new Singularity(document.querySelector('#singularity'));
     this.host = host;
     this.scene = new THREE.Scene();
     this.arenaRoot = new THREE.Group();
@@ -415,6 +419,12 @@ export class PoolView {
       mesh.visible = false;
       this.arenaRoot.add(mesh);
       return mesh;
+    });
+    this.journeyRings=['#fff197','#67faf4','#c77cff'].map((color,index)=>{
+      const mesh=new THREE.Mesh(this.ultimateRingGeometry,new THREE.MeshBasicMaterial({color,transparent:true,opacity:0,
+        depthWrite:false,toneMapped:false,blending:THREE.AdditiveBlending,clippingPlanes:this.arenaClip}));
+      mesh.rotation.x=-Math.PI/2;mesh.position.set(0,.061+index*.003,0);mesh.visible=false;
+      this.arenaRoot.add(mesh);return mesh;
     });
     this.ballMeshes = new Map();
     this.retiredBalls = [];
@@ -541,7 +551,7 @@ export class PoolView {
     this.groundBlobs.setShaped(shaped);
     this.loss.setShaped(shaped);
     for(const material of [this.jellyEffects.trailMesh.material,this.zoneFill.material,this.zoneHalo.material,this.zoneOutline.material,
-      ...this.impactPuffs.map(p=>p.mesh.material), ...this.styleAura.map(mesh=>mesh.material)]) maskGround(material,shaped);
+      ...this.impactPuffs.map(p=>p.mesh.material), ...this.styleAura.map(mesh=>mesh.material),...this.journeyRings.map(mesh=>mesh.material)]) maskGround(material,shaped);
     this.aimCache=null;
     this.viewWidth=0;
     this.resize();
@@ -580,7 +590,7 @@ export class PoolView {
     this.elasticRail=new ElasticCushion(arena,profile);
     const rail=new THREE.Mesh(this.elasticRail.geometry,new THREE.MeshPhysicalMaterial({color:'#7540f5',
       roughness:.25,metalness:.08,clearcoat:.9,clearcoatRoughness:.17,side:THREE.DoubleSide}));
-    this.arenaRoot.add(rail);
+    this.arenaRoot.add(rail);this.journeyRail=rail.material;
   }
 
   noteCushion(ball) {
@@ -784,6 +794,7 @@ export class PoolView {
 
   trackMotion(balls,physicsStep=false) {
     if(physicsStep) this.detectNearMisses(balls);
+    const forming=!this.aimMotionPreference?.matches&&this.singularity?.origins.at(-1)?.age<quasarDuration;
     const live = new Set(balls.map(ball => ball.id));
     for (const id of this.rollStates.keys()) {
       if (!live.has(id)) this.rollStates.delete(id);
@@ -803,9 +814,11 @@ export class PoolView {
       if (impact > 0) {
         const wall=boundaryAt(this.arena,ball.x,ball.z);
         const bank=!waveHit && wall.distance<=ball.radius+.07 && state.vx*wall.nx+state.vz*wall.nz<-.1 && ball.vx*wall.nx+ball.vz*wall.nz>.1;
-        this.jellyEffects.recordImpact(ball, state.vx, state.vz, state.trail, impact, waveHit);
-        this.havoc.impact(ball,state.vx,state.vz,impact,waveHit,bank);
-        this.recordImpactPuff(ball, impact, waveHit,bank,Math.atan2(ball.vz-state.vz,ball.vx-state.vx));
+        if(!forming) {
+          this.jellyEffects.recordImpact(ball, state.vx, state.vz, state.trail, impact, waveHit);
+          this.havoc.impact(ball,state.vx,state.vz,impact,waveHit,bank);
+          this.recordImpactPuff(ball, impact, waveHit,bank,Math.atan2(ball.vz-state.vz,ball.vx-state.vx));
+        }
         if (waveHit) this.onWaveHit?.(impact);
         if (!waveHit && impact>this.pendingImpact) {
           this.pendingImpact=impact;
@@ -1194,7 +1207,41 @@ export class PoolView {
       if(meshes) {this.ballMeshes.delete(source.id);meshes.uniforms.aimShiver.value.set(0,0);}
       return {...source,meshes,orientation:meshes?.rolling.quaternion.clone()};
     });
-    this.fusions.push({event,sources,age:0});
+    const quasar=event.ultimate&&!this.aimMotionPreference?.matches;
+    if(quasar) {
+      // Keep the real Quasar (also when the other source was Wild). A chain
+      // can consume a newly made Quasar before it has ever been drawn.
+      if(sources[1].value===maxEvolution&&(!sources[0].meshes||sources[0].value!==maxEvolution))sources.reverse();
+      if(!sources[0].meshes) {
+        sources[0].meshes=this.createBallMeshes(maxEvolution,'idle');
+        sources[0].orientation=uprightOrientation(event,this.camera.position);
+      }
+    }
+    this.fusions.push({event,sources,age:0,quasar});
+  }
+
+  updateQuasarPair({sources,event,age}) {
+    const {pull,orb,spin,dissolve,squeeze,focus}=quasarBirth(age);
+    const axis=this.quasarAxis??=new THREE.Vector3();
+    const x=event.x*(1-focus),z=.2*focus+event.z*(1-focus);
+    const y=event.radius*(1-focus)+.66*focus;
+    axis.copy(this.camera.position);axis.x-=x;axis.y-=y;axis.z-=z;axis.normalize();
+    for(let i=0;i<2;i++) {
+      const source=sources[i],mesh=source.meshes;
+      if(!mesh)continue;
+      if(i&&pull===1){this.retireBall(mesh);source.meshes=null;continue;}
+      const radius=source.radius*(i?1-pull**2:orb);
+      const other=sources[1-i];
+      const motion={along:1-.23*squeeze,height:1-.1*squeeze,cross:1+.16*squeeze,bend:0,
+        yaw:Math.atan2(source.x-other.x,source.z-other.z)};
+      mesh.rolling.quaternion.setFromAxisAngle(axis,spin).multiply(source.orientation);
+      mesh.uniforms.faceDissolve.value=source.z>other.z?THREE.MathUtils.smoothstep(age,.045,.17):dissolve;
+      mesh.sheen.material.uniforms.gelGlow.value=.7+1.25*dissolve;
+      mesh.face.material.emissiveIntensity=.7+.65*dissolve;
+      updateGelUniforms(mesh.uniforms,mesh.rolling.quaternion,motion,mesh.samples,mesh.targetSamples,mesh.faceGeometryBlend);
+      mesh.root.position.set(x+(source.x-event.x)*(1-pull),y,z+(source.z-event.z)*(1-pull));
+      mesh.root.scale.setScalar(radius);
+    }
   }
 
   finishFusion(fusion) {
@@ -1206,7 +1253,8 @@ export class PoolView {
     const dummy=this.fusionDummy;
     this.fusions=this.fusions.filter(fusion=>{
       fusion.age+=dt;
-      if(fusion.age>=fusionDuration) {this.finishFusion(fusion);return false;}
+      if(fusion.age>=(fusion.quasar?quasarDuration:fusionDuration)) {this.finishFusion(fusion);return false;}
+      if(fusion.quasar){this.updateQuasarPair(fusion);return true;}
       const {event,sources,age}=fusion,[a,b]=sources;
       const pose=fusionPose(age);
       const result=game.balls.find(ball=>ball.id===event.id);
@@ -1277,6 +1325,16 @@ export class PoolView {
   addMergeEffect(event) {
     for(const mesh of this.effectWarmDrawQueue.splice(0)) this.disposeWarmMesh(mesh);
     this.startFusion(event);
+    if(event.ultimate) {
+      this.singularity.merge(event);
+      if(!this.aimMotionPreference?.matches) {
+        // The growing form is the reward. Keep the HUD and physical wave,
+        // without the generic splash, rings or duplicate floating award.
+        this.chainLight=1;
+        this.chainFlourish.hidden=true;
+        return;
+      }
+    }
     this.lightMerge(event);
     const reward = visualReward(event.value, event.ultimate, event.chain);
     if (this.effects.length >= 8) this.disposeEffect(this.effects.shift());
@@ -1317,9 +1375,6 @@ export class PoolView {
     floatingScore.textContent = `+${event.award ?? event.value}`;
     if (event.ultimate) {
       floatingScore.classList.add('ultimate-score');
-      const title = document.createElement('strong');
-      title.textContent = 'ULTIMATE BLOBQUAKE!';
-      floatingScore.prepend(title);
     }
     floatingScore.style.setProperty('--reward-size', `${4 + reward.strength * 16 + reward.flourish * 9}px`);
     floatingScore.style.setProperty('--reward-glow', `${5 + reward.strength * 12 + reward.flourish * 6}px`);
@@ -1328,14 +1383,9 @@ export class PoolView {
     const nearby = this.effects.filter(effect => effect.age < 0.35 &&
       Math.hypot(effect.event.x - event.x, effect.event.z - event.z) < 1.5).length;
     const lane = nearby === 0 ? 0 : (nearby % 2 ? 1 : -1) * Math.ceil(nearby / 2);
-    const flash = event.ultimate ? document.createElement('div') : null;
-    if (flash) {
-      flash.className = 'quake-flash';
-      this.host.prepend(flash);
-    }
     this.effects.push({ event, reward, rings, aura, burst, particles: burst.particles, floatingScore, lane,
       scoreWidth:floatingScore.offsetWidth,scoreHeight:floatingScore.offsetHeight,scoreFontSize:parseFloat(getComputedStyle(floatingScore).fontSize),
-      placement:{x:0,y:0,opacity:1,minimumY:0},flash,age:0 });
+      placement:{x:0,y:0,opacity:1,minimumY:0},age:0 });
   }
 
   takeRingMaterial() {
@@ -1419,7 +1469,6 @@ export class PoolView {
       ring.scale.setScalar(Math.max(event.radius, effect.aura.material.uniforms.waveRadius.value - index * .16));
       ring.material.opacity = (index === 0 ? .58 : .32) * (1 - phase);
     });
-    if (effect.flash) effect.flash.style.opacity = String(Math.max(0, .48 * (1 - effect.age / .42)));
 
     const point = new THREE.Vector3(event.x, event.radius * 2.4, event.z).applyMatrix4(this.arenaRoot.matrixWorld).project(this.camera);
     const x = (point.x + 1) / 2 * this.host.clientWidth + lane * (38 + reward.strength * 24);
@@ -1435,8 +1484,10 @@ export class PoolView {
     return true;
   }
 
-  clear() {
+  clear({preserveSingularity=false}={}) {
+    if(!preserveSingularity)this.singularity.clear();
     this.journeyVisual=null;
+    this.clearJourneyLight();
     this.setTablePitch(0);
     this.loss.clear();
     this.transfer.clear();
@@ -1455,10 +1506,9 @@ export class PoolView {
     this.cancelPreparation();
     this.faceNeeds.clear();this.idleValues.clear();
     this.preparationSignature=null;
-    for (const meshes of this.ballMeshes.values()) {
-      this.retireBall(meshes);
+    for (const [id,meshes] of this.ballMeshes) {
+      this.retireBall(meshes);this.ballMeshes.delete(id);
     }
-    this.ballMeshes.clear();
     this.groundBlobs.clear();
     this.releaseRetiredBalls(true);
     this.rollStates.clear();
@@ -1475,49 +1525,56 @@ export class PoolView {
 
   applyJourneyPose() {
     const visual=this.journeyVisual;
-    if(!visual||visual.reduced)return;
-    const {journey,arriving,progress}=visual;
-    const eased=progress*progress*(3-2*progress);
-    for(const [id,meshes] of this.ballMeshes) {
-      const index=journey.carry.findIndex(item=>item.id===id);
-      if(index===-1) {
-        if(!arriving)meshes.root.scale.multiplyScalar(1-.8*eased);
-        continue;
-      }
-      const {from,to}=journey.carry[index];
-      const heroes=journey.carry;
-      let fan={x:0,z:-.9};
-      if(heroes.length===2) {
-        const spacing=(heroes[0].ball.radius+heroes[1].ball.radius+.32)/2;
-        fan={x:(index===0?-1:1)*spacing,z:-.9};
-      } else if(heroes.length===3) {
-        const spread=Math.max(1,(heroes[1].ball.radius+heroes[2].ball.radius+.45)/2);
-        const depth=Math.max(1.25,heroes[0].ball.radius+Math.max(heroes[1].ball.radius,heroes[2].ball.radius)+.42);
-        fan=index===0?{x:0,z:-.9-depth*.62}:{x:(index===1?-1:1)*spread,z:-.9+depth*.38};
-      }
-      const start=arriving?fan:from;
-      const end=arriving?to:fan;
-      meshes.root.position.x=THREE.MathUtils.lerp(start.x,end.x,eased);
-      meshes.root.position.z=THREE.MathUtils.lerp(start.z,end.z,eased);
-      // The carry glides toward open screen space before climbing, then
-      // descends to its legal physical position under the new board.
-      const elevation=arriving?1.38*(1-progress*progress):1.38*eased;
-      meshes.root.position.y+=elevation;
-      const stretch=1+.13*Math.sin(Math.PI*progress);
+    if(!visual||visual.reduced||visual.arriving)return;
+    const {age,timing}=visual;
+    for(const meshes of this.ballMeshes.values()) {
+      const point=meshes.root.position;
+      const intake=journeyIntake(point.x,point.z,age,timing);
+      const {pull,size}=intake;
+      point.set(intake.x,point.y*size+intake.y,intake.z);
+      meshes.root.scale.multiplyScalar(Math.max(size,.0001));
+      const stretch=1+.15*Math.sin(Math.PI*pull);
       meshes.root.scale.y*=stretch;
       meshes.root.scale.x/=Math.sqrt(stretch);
       meshes.root.scale.z/=Math.sqrt(stretch);
+      meshes.face.material.emissiveIntensity+=intake.y*.12;
+      meshes.sheen.material.uniforms.gelGlow.value+=intake.y*.12;
+      meshes.shadow.position.x=meshes.root.position.x;meshes.shadow.position.z=meshes.root.position.z;
+      meshes.shadow.scale.multiplyScalar(size*(1+.22*intake.y));
+      meshes.caustic.position.x=meshes.root.position.x;meshes.caustic.position.z=meshes.root.position.z;
+      meshes.caustic.material.opacity*=size/(1+intake.y);
+    }
+    this.groundBlobs.sync(this.ballMeshes.values());
+  }
+
+  celebrateJourneyRim() {
+    this.havoc.chase({x:0,z:-5,value:maxEvolution,ultimate:true});
+    this.havoc.chase({x:0,z:5,value:maxEvolution,ultimate:true});
+    for(let i=0;i<18;i++) {
+      const angle=i*Math.PI*2/18,slot=this.havoc.take(['#fff1a0','#72faff','#d59aff'][i%3],.60+.08*(i%3));
+      Object.assign(slot,{kind:'burst',x:0,z:0,angle,reach:3.1+(i%4)*.26,size:.20+.04*(i%3),height:.15,streak:2.5});
     }
   }
 
-  landJourney(balls) {
-    for(const ball of balls) {
-      const state=this.rollStates.get(ball.id);
-      if(!state)continue;
-      registerMergeRecoil(state.motion,ball,.73,1);
-      this.jellyEffects.recordImpact(ball,0,-2,state.trail,.86,true);
-      this.recordImpactPuff(ball,.83,false,false,Math.PI/2);
-    }
+  clearJourneyLight() {
+    if(!this.journeyLightActive)return;
+    for(const ring of this.journeyRings??[])ring.visible=false;
+    if(this.journeyRail)this.journeyRail.emissive.setHex(0);
+    this.chainFill.intensity=.68+.60*this.chainLight;this.lastChainLight=undefined;this.journeyLightActive=false;
+  }
+
+  updateJourneyLight() {
+    const visual=this.journeyVisual;
+    if(!visual||visual.reduced){this.clearJourneyLight();return;}
+    const {wave,waveOpacity,rim}=visual.pulse;
+    this.journeyLightActive=true;
+    this.journeyRail.emissive.set('#baff78').multiplyScalar(rim*.67);
+    this.chainFill.intensity=.68+.47*rim;
+    this.journeyRings.forEach((ring,index)=>{
+      const radius=.28+wave*8.6-index*.37;
+      ring.visible=waveOpacity>.015&&radius>0;
+      ring.scale.setScalar(Math.max(.01,radius));ring.material.opacity=waveOpacity*(index===0?.92:index===1?.58:.43);
+    });
   }
 
   retireBall(meshes) {
@@ -1606,7 +1663,6 @@ export class PoolView {
     for (const mesh of effect.burst.meshes) { this.arenaRoot.remove(mesh); mesh.dispose(); }
     this.effectMaterials.bursts.push(effect.burst.materials);
     effect.floatingScore.remove();
-    effect.flash?.remove();
   }
 
   updateLossFaces(dt) {
@@ -1670,10 +1726,12 @@ export class PoolView {
     }
     this.updateStyle(game, dt);
     this.applyJourneyPose();
+    this.updateJourneyLight();
     const warm=this.effectWarmDrawQueue.splice(0);
     const beforeInput=game.phase==='ready'&&!aiming&&!this.canvas.classList.contains('dragging');
     if(beforeInput) for(const mesh of warm) this.scene.add(mesh);
     this.renderer.render(this.scene, this.camera);
+    this.singularity.draw(this,dt);
     for(const mesh of warm) {this.scene.remove(mesh);this.disposeWarmMesh(mesh);}
     this.releaseRetiredBalls(this.ballMeshes.size===0);
     if(!this.loss.active||!this.loss.complete&&this.faceNeeds.size)this.schedulePreparation(game,aiming);

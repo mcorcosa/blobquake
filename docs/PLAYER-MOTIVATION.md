@@ -1,4 +1,4 @@
-# Blobquake — player motivation plan
+# Big Blob Merge — player motivation plan
 
 20 December 2026. **Planning proposal; awaiting owner approval of the next step.** The experience goal is confirmed in [MP3D-047](DECISIONS.md#player-motivation--20-december-2026). Current gameplay and visual work remains as recorded under MP3D-045/046. All proposed phases, owners, measurements and gates below are subject to approval.
 
@@ -34,7 +34,7 @@ Route the next proposal by P0 results. Address unclear causes with P1. When caus
 
 ## Longer-term hypotheses
 
-- Players may return to discover the remaining creatures, beat personal bests, master different tables, or achieve Ultimate Blobquake. Capture spontaneous reasons to play again and test them as hypotheses.
+- Players may return to discover the remaining creatures, beat personal bests, master different tables, or achieve an Ultimate merge. Capture spontaneous reasons to play again and test them as hypotheses.
 - Optional shot replay and sharing are parked until players express demand. The proposed P3 one-tap restart simply starts the next game.
 
 The proposed next decision is for the PM to present the P0 setup and gate to the owner. Further work depends on the owner’s approval and observations.

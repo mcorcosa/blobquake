@@ -22,6 +22,14 @@ function recordCues(currentTime = 0) {
   return { audio, splashes, leads };
 }
 
+test('fresh board journey accents intake and reveal without landing sounds or playing while muted',()=>{
+  const {audio,splashes}=recordCues();
+  audio.playJourney('lift');audio.context.currentTime=.98;audio.playJourney('reveal');
+  for(let i=0;i<3;i++){audio.context.currentTime=1.70+i*.13;audio.playJourney('land',i);}
+  assert.deepEqual(splashes.map(cue=>cue[0]),['comet','board','bloom']);
+  audio.setMuted(true);audio.playJourney('lift');assert.equal(splashes.length,3);
+});
+
 test('one distinct bloom per merge, rising even if the next tier drops', () => {
   const { audio, leads } = recordCues();
   audio.playMerges([{ value: 32, chain: 1 }, { value: 4, chain: 2 }]);
@@ -163,7 +171,7 @@ test('one progression notice sounds once at its highest reward, with room for di
     audio.updateRewards([], null);
     audio.context.currentTime += 2;
   }
-  assert.deepEqual(splashes.map(x => x[0]), ['achievement', 'level', 'discovery', 'board']);
+  assert.deepEqual(splashes.map(x => x[0]), ['achievement', 'level', 'discovery', 'level']);
   assert.ok(splashes[3][1] > splashes[2][1] + .45);
 });
 
@@ -634,19 +642,19 @@ test('cancellation stops actual pressure, shortened transfer and pending reward 
   audio.queueReward(notice);
   audio.updateRewards([], null);
   const [discovery, achievement] = nodes.slice(-2);
-  notice.tables.push({});
+  notice.tables.push({});notice.level=2;
   audio.queueDiscovery();
   audio.queueReward(notice);
   audio.updateRewards([], null);
-  const board = nodes.at(-1);
+  const promotion = nodes.at(-1);
   assert.equal(nodes.length, 13);
   assert.equal(achievement.stopAt, 0);
-  assert.equal(board.time, achievement.time);
-  assert.ok(discovery.stopAt == null && board.time - discovery.time > .45);
+  assert.equal(promotion.time, achievement.time);
+  assert.ok(discovery.stopAt == null && promotion.time - discovery.time > .45);
   audio.context.currentTime = 1.12;
   audio.queueDiscovery();
   audio.updateRewards([], null);
-  assert.equal(nodes.at(-1), board, 'a sounding board reward keeps its space after the burst window');
+  assert.equal(nodes.at(-1), promotion, 'a sounding level reward keeps its space after the burst window');
   for (const interrupt of [
     () => audio.playLaunch(1),
     () => audio.playMerges([{ value: 4, sources: [{ id: 8 }] }], 8),
@@ -660,7 +668,7 @@ test('cancellation stops actual pressure, shortened transfer and pending reward 
   }
   audio.playReaction('nearMiss');
   assert.equal(discovery.stopAt, audio.context.currentTime + .009);
-  assert.equal(board.stopAt, audio.context.currentTime + .009);
+  assert.equal(promotion.stopAt, audio.context.currentTime + .009);
   audio.stop();
   assert.equal(nodes.at(-1).stopAt, 0);
   assert.equal(audio.active.size, 0);

@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { achievements, legacyAchievements, levelThresholds, playerLevel, PlayerProgression, progressionKey, runSeries } from '../src/progression.js';
+import { achievements, levelThresholds, playerLevel, PlayerProgression, progressionKey } from '../src/progression.js';
+import { initializeAchievementRevision, achievementRevisionKey, discoveryKey, tierDiscoveryKey } from '../src/save.js';
 import { arenas } from '../src/arenas.js';
 import { PoolGame, radiusFor } from '../src/game.js';
 import { predictShot } from '../src/aim-prediction.js';
-import { loadDiscoveries, saveDiscoveries } from '../src/roster.js';
+import { loadDiscoveries, saveDiscoveries, tierDiscoveryId, saveTierDiscoveries, loadTierDiscoveries, roster } from '../src/roster.js';
 
-const memoryStorage=()=>{const map=new Map();return {getItem:key=>map.get(key),setItem:(key,value)=>map.set(key,value)};};
+const memoryStorage=()=>{const map=new Map();return {getItem:key=>map.get(key)??null,setItem:(key,value)=>map.set(key,value),removeItem:key=>map.delete(key)};};
 const settle=game=>{
   for(let i=0;i<2400&&game.phase==='moving';i++) game.step();
   assert.notEqual(game.phase,'moving');
@@ -15,49 +16,175 @@ function fixture(table='classic',discovered=[]) {
   const storage=memoryStorage(),rewards=[],events=[];
   saveDiscoveries(storage,discovered);
   const progress=new PlayerProgression(storage,r=>rewards.push(r));
-  const game=new PoolGame({table,random:()=>0,discovered:loadDiscoveries(storage),onDiscover:d=>saveDiscoveries(storage,d),
+  const game=new PoolGame({table,random:()=>0,discovered:loadDiscoveries(storage),onDiscover:d=>saveDiscoveries(storage,d),onTierDiscover:d=>{saveTierDiscoveries(storage,d);progress.record({type:"tier-discovery",discoveries:d});},
     onProgress:e=>{events.push(e);progress.record(e);}});
   progress.record({type:'discovery',count:game.discovered.size});
   return {game,progress,storage,rewards,events};
 }
 
-test('preserved original catalog and revised achievement/level boundaries are exact',()=>{
-  assert.equal(legacyAchievements.length,60);
-  assert.equal(legacyAchievements.reduce((n,a)=>n+a.xp,0),6000);
-  assert.equal(achievements.length,132);
-  assert.equal(new Set(achievements.map(a=>a.id)).size,132);
-  assert.equal(achievements.reduce((n,a)=>n+a.xp,0),21800);
-  assert.deepEqual(levelThresholds,[0,125,1200,3000,4000,4850,5550,6200,6850,7450,8050,8700,9300,9900,10500,11100,11800,12600,13400,14200]);
+test('approved catalog independently totals 80 awards, 5000 XP and exact level boundaries',()=>{
+  assert.equal(new Set(achievements.map(a=>a.id)).size,80);
+  const groups=Object.entries(Object.groupBy(achievements,a=>a.category)).map(([k,a])=>[k,a.length,a.reduce((s,b)=>s+b.xp,0)]);
+  assert.deepEqual(groups,[['Journey',8,500],['Report cards',12,1270],['Discovery',12,855],
+    ['Board scores and specials',24,1220],['Trick shots',14,470],['Career',10,685]]);
+  assert.deepEqual(levelThresholds,[0,150,300,450,600,800,1000,1200,1400,1600,1800,2000,2200,2400,2600,2800,3000,3200,3400,3600]);
   for(let i=1;i<levelThresholds.length;i++) {
     assert.equal(playerLevel(levelThresholds[i]-1),i);
     assert.equal(playerLevel(levelThresholds[i]),i+1);
   }
-  assert.equal(playerLevel(6000),7);assert.equal(playerLevel(14200),20);
-  assert.deepEqual(arenas.map(a=>a.level),[1,2,4,6,9,12,16,20]);
-  const p=new PlayerProgression(memoryStorage());
-  assert.equal(p.select('crystal'),false);
-  assert.equal(p.select('made-up'),false);
+  assert.equal(playerLevel(5000),20);
 });
 
-test('real two-merge chain and launch escape earn 125 XP once, unlock Crystal, persist and reset cleanly',()=>{
+const merge=(extra={})=>({type:'merge',value:32,award:32,score:32,boardScore:32,shotMerges:1,shotWaves:0,cushions:0,bumpers:0,z:-2,...extra});
+const allVariants=(stages=8)=>new Set(Array.from({length:stages},(_,stage)=>roster.map(b=>tierDiscoveryId(b.value,stage))).flat());
+const perfectReport=()=>({type:'run-end',score:200000,shotCount:100,runBanks:35,runChainBonuses:40,
+  runTierDiscovered:allVariants(),boardsReached:8,ultimateCount:7});
+
+test('real chain accrues only approved combo XP; aim prediction cannot change progression or discoveries',()=>{
   const {game,progress,storage,rewards}=fixture('classic',[2,4]);
   game.highest=4;
   game.balls.push(game.createBall(2,0,3.8),game.createBall(4,0,3.02));
-  const saveBefore=storage.getItem(progressionKey);
+  const before=storage.getItem(progressionKey);
   predictShot(game,{dx:0,dz:-1,power:.44});
-  assert.equal(storage.getItem(progressionKey),saveBefore);
-  assert.equal(progress.xp,0);
+  assert.equal(storage.getItem(progressionKey),before);
   assert.equal(game.shoot(0,-1,.44),true);settle(game);
-  assert.equal(game.score,12);assert.equal(progress.xp,125);assert.equal(progress.level,2);
-  assert.deepEqual(rewards.flatMap(r=>r.achievements.map(a=>a.name)),['First Contact','Meet the Family','Double Trouble','Close Call']);
-  assert.deepEqual(rewards.flatMap(r=>r.tables.map(a=>a.id)),['crystal']);
-  assert.equal(progress.select('crystal'),true);
-  const saved=new PlayerProgression(storage);
-  assert.equal(saved.xp,125);assert.equal(saved.selectedTable,'crystal');assert.deepEqual(loadDiscoveries(storage),[2,4,8]);
-  game.setTable('crystal');assert.equal(game.score,0);assert.equal(game.highest,2);assert.equal(progress.xp,125);assert.equal(game.tableId,'crystal');
-  saved.record({type:'discovery',count:3});assert.equal(saved.xp,125,'one-time credit');
+  assert.equal(game.score,12);assert.equal(progress.xp,5);
+  assert.deepEqual(rewards.flatMap(r=>r.achievements.map(a=>a.id)),['shotMerges-2']);
+  assert.deepEqual(loadDiscoveries(storage),[2,4,8]);
+  assert.equal(new PlayerProgression(storage).xp,5);
+  game.reset();assert.equal(progress.xp,5);
 });
 
+test('only committed journey grants all skipped stages, once per profile',()=>{
+  const p=new PlayerProgression();const g=new PoolGame({onProgress:e=>p.record(e),onJourney:()=>true});
+  g.balls=[];g.pendingJourney=3;g.beginJourney();
+  assert.equal(p.xp,0);assert.equal(g.commitJourney(),true);
+  assert.deepEqual([...p.earned],['stageReached-2','stageReached-3','stageReached-4']);
+  assert.equal(p.xp,90);assert.equal(g.commitJourney(),false);
+  g.finishJourney();g.reset();p.record({type:'journey',table:'classic',boardsReached:9});
+  assert.equal(p.xp,500);p.record({type:'journey',table:'classic',boardsReached:17});assert.equal(p.xp,500);
+});
+
+test('report credit only after real loss; duplicate end, replay and abandoned run do not credit',()=>{
+  const {game,progress,events}=fixture();
+  const report=perfectReport();
+  Object.assign(game,{score:report.score,shotCount:report.shotCount,runBanks:report.runBanks,
+    runChainBonuses:report.runChainBonuses,runTierDiscovered:report.runTierDiscovered,boardsReached:8,ultimateCount:7});
+  assert.equal(progress.xp,0);
+  game.balls=[game.createBall(2048,0,game.settings.spawnZ)];game.currentId=null;
+  game.nextValue=256;game.secondNextValue=256;game.phase='moving';
+  assert.equal(game.spawnNext(),false);assert.equal(game.phase,'gameover');
+  assert.equal(events.at(-1).type,'run-end');assert.equal(progress.xp,320);
+  assert.equal(progress.stats.sStyle,1);assert.equal(progress.stats.sAll,1);
+  game.spawnNext();assert.equal(progress.stats.sStyle,1);
+  game.reset();assert.equal(progress.stats.sStyle,1);
+  Object.assign(game,{score:200000,shotCount:100,runBanks:75});game.reset();
+  assert.equal(progress.stats.sStyle,1);
+  const below={...report,score:199999,runBanks:34,runTierDiscovered:new Set([...allVariants()].slice(0,69))};
+  progress.record(below);assert.equal(progress.stats.sStyle,1);assert.equal(progress.stats.sScore,1);
+  assert.equal(progress.stats.sEvolutions,1);assert.equal(progress.stats.sOverall,1);
+});
+
+test('exact tiers complete independently, dedup across reload, and ignore phantom preview',()=>{
+  const storage=memoryStorage(),p=new PlayerProgression(storage),ids=allVariants(8);
+  ids.delete('2048:1');p.record({type:'tier-discovery',discoveries:ids});
+  assert.equal(p.stats.higherVariants,76);assert.equal(p.stats.completeTier2,10);
+  assert.equal(p.earned.has('completeTier2-11'),false);
+  for(const tier of [3,5,8])assert.ok(p.earned.has(`completeTier${tier}-11`));
+  ids.add('2048:1');p.record({type:'tier-discovery',discoveries:ids});assert.equal(p.xp,855);
+  const reload=new PlayerProgression(storage);reload.record({type:'tier-discovery',discoveries:ids});assert.equal(reload.xp,855);
+  const f=fixture();f.game.highest=2048;f.game.nextValue=128;f.game.secondNextValue=256;
+  f.game.swapNext();predictShot(f.game,{dx:0,dz:-1,power:.4});assert.equal(f.progress.stats.discovered,1);
+  assert.equal(f.progress.stats.higherVariants,0);
+});
+
+test('real Ultimate credits exact-tier survivors and journey without crediting its unspawned preview',()=>{
+  const f=fixture(),g=f.game;
+  g.balls=[[2048,0,g.settings.spawnZ],[2048,0,1.25],[4,2.4,3.8],[8,-2.2,2.1],[16,1.7,-2.2]]
+    .map(args=>g.createBall(...args));
+  g.currentId=g.balls[0].id;g.highest=2048;g.nextValue=32;g.secondNextValue=256;
+  assert.ok(g.shoot(0,-1,.65));settle(g);assert.equal(g.tableId,'crystal');
+  assert.ok(f.progress.earned.has('stageReached-2'));assert.ok(f.progress.earned.has('higherVariants-1'));
+  assert.ok(g.tierDiscovered.has('32:1'));assert.equal(g.tierDiscovered.has('256:1'),false);
+  assert.equal(g.tierDiscovered.has('2048:1'),false);
+  assert.equal(f.progress.stats.higherVariants,[...g.tierDiscovered].filter(id=>id.endsWith(':1')).length);
+});
+
+test('board score and special counts attach to actual board during a run, including revisits; reset clears per-run counters',()=>{
+  const p=new PlayerProgression();
+  p.record(merge({score:50000,boardScore:9999}));assert.equal(p.tableScores.classic,9999);
+  p.record({type:'shot-end',merges:1,escaped:true});
+  p.record({type:'journey',table:'crystal',boardsReached:2});
+  for(let i=0;i<4;i++)p.record(merge({score:52000,boardScore:10000,cushions:1}));
+  assert.equal(p.stats.crystalBanks,4);assert.ok(p.earned.has('tableScore-crystal-10000'));
+  p.record({type:'journey',table:'classic',boardsReached:9});
+  p.record(merge({score:54000,boardScore:10000}));assert.ok(p.earned.has('tableScore-classic-10000'));
+  for(let i=0;i<2;i++)p.record({type:'shot-end',merges:1,escaped:true});assert.ok(p.earned.has('classicEscapes-3'));
+  p.record({type:'journey',table:'crystal',boardsReached:10});
+  p.record(merge({cushions:1}));assert.ok(p.earned.has('crystalBanks-5'));
+  p.record({type:'run',table:'volcano'});
+  for(let i=0;i<6;i++)p.record(merge({wave:true}));
+  p.record({type:'run',table:'volcano'});
+  for(let i=0;i<4;i++)p.record(merge({wave:true}));
+  assert.equal(p.stats.volcanoWaves,6);assert.ok(!p.earned.has('volcanoWaves-10'));
+  p.record({type:'journey',table:'hourglass',boardsReached:2});
+  p.record(merge({wave:true,z:-1}));p.record(merge({wave:true,z:1}));assert.ok(p.earned.has('hourglassHalves-2'));
+});
+
+test('Joker Quasar trick only credits physical rebound followed by successful match; no repeated credit',()=>{
+  const {game,progress,events}=fixture();
+  game.charge=5;game.balls.push(game.createBall(2048,-1.4,2.1),game.createBall(4,1.9,-1.6));
+  game.shoot(0,-1,.8);settle(game);
+  const event=events.find(e=>e.type==='merge');assert.equal(event.jokerMatch,true);assert.equal(event.jokerQuasarMatch,true);
+  assert.ok(progress.earned.has('jokerQuasarMatch-1'));assert.equal(game.score,16);
+  const miss=fixture();miss.game.charge=5;miss.game.balls.push(miss.game.createBall(2048,0,2.1));miss.game.shoot(0,-1,1);settle(miss.game);
+  assert.equal(miss.progress.stats.jokerQuasarMatch,0);
+  const direct=fixture('infinity');direct.game.charge=5;direct.game.currentBall.z=.71;direct.game.balls.push(direct.game.createBall(4,0,0));
+  direct.game.shoot(0,-1,.3);settle(direct.game);assert.equal(direct.progress.stats.infinityJokers,1);assert.equal(direct.progress.stats.jokerQuasarMatch,0);
+});
+
+test('all approved milestones can be earned once, total 5000 XP after reload',()=>{
+  const storage=memoryStorage();let received=0;const p=new PlayerProgression(storage,r=>received+=r.achievements.reduce((s,a)=>s+a.xp,0));
+  p.record({type:'tier-discovery',discoveries:allVariants()});
+  p.record({type:'journey',table:'classic',boardsReached:9});
+  for(const a of arenas) {
+    p.record({type:'journey',table:a.id,boardsReached:9});
+    for(let i=0;i<12;i++){
+      p.record(merge({award:50000,score:50000,boardScore:50000,cushions:3,bumpers:3,shotMerges:8,
+        shotWaves:5,wave:true,waveInduced:true,z:i%2?1:-1,jokerMatch:true,jokerQuasarMatch:true}));
+      p.record({type:'shot-end',merges:8,escaped:true});
+    }
+  }
+  for(let i=96;i<15000;i++)p.record(merge({award:50000,cushions:1}));
+  for(let i=0;i<50;i++){if(i)p.record({type:'run',table:'classic'});p.record(perfectReport());}
+  assert.deepEqual(achievements.filter(a=>!p.earned.has(a.id)),[]);assert.equal(p.xp,5000);assert.equal(received,5000);
+  const reloaded=new PlayerProgression(storage);assert.equal(reloaded.xp,5000);assert.equal(reloaded.level,20);
+});
+
+test('one-time revision clears only legacy keys; failed marker/removal retries never wipe new saves',()=>{
+  const keys=['blobquake-player-xp-v1','blobquake-discoveries-v1','blobquake-tier-discoveries-v1'];
+  const storage=memoryStorage();
+  for(const k of [...keys,'blobquake-muted-v1','unrelated'])storage.setItem(k,'old');
+  initializeAchievementRevision(storage);assert.ok(keys.every(k=>storage.getItem(k)===null));
+  assert.equal(storage.getItem(achievementRevisionKey),'1');assert.equal(storage.getItem('blobquake-muted-v1'),'old');
+  assert.equal(storage.getItem('unrelated'),'old');
+  const p=new PlayerProgression(storage);p.record({type:'discovery',count:4});saveDiscoveries(storage,[2,4,8,16]);
+  saveTierDiscoveries(storage,new Set(['2:0','2:1']));
+  const serialized=[progressionKey,discoveryKey,tierDiscoveryKey].map(k=>storage.getItem(k));
+  storage.setItem(keys[0],'new legacy');initializeAchievementRevision(storage);assert.equal(storage.getItem(keys[0]),'new legacy');
+  assert.deepEqual([progressionKey,discoveryKey,tierDiscoveryKey].map(k=>storage.getItem(k)),serialized);
+  storage.removeItem(achievementRevisionKey);const write=storage.setItem;storage.setItem=(k,v)=>{if(k===achievementRevisionKey)throw Error('denied');write(k,v);};
+  initializeAchievementRevision(storage);initializeAchievementRevision(storage);assert.equal(storage.getItem(achievementRevisionKey),null);
+  storage.setItem=write;initializeAchievementRevision(storage);assert.equal(storage.getItem(achievementRevisionKey),'1');
+  assert.deepEqual([progressionKey,discoveryKey,tierDiscoveryKey].map(k=>storage.getItem(k)),serialized);
+  assert.equal(new PlayerProgression(storage).xp,5);assert.ok(loadTierDiscoveries(storage).has('2:1'));
+  storage.removeItem(achievementRevisionKey);storage.setItem(keys[1],'retry');
+  const remove=storage.removeItem;storage.removeItem=k=>{if(k===keys[1])throw Error('denied');remove(k);};
+  initializeAchievementRevision(storage);assert.equal(storage.getItem(achievementRevisionKey),null);
+  storage.removeItem=remove;initializeAchievementRevision(storage);
+  assert.equal(storage.getItem(keys[1]),null);assert.equal(storage.getItem(achievementRevisionKey),'1');
+  assert.deepEqual([progressionKey,discoveryKey,tierDiscoveryKey].map(k=>storage.getItem(k)),serialized);
+});
 test('three actual Pinball bumper contacts earn Pinball Wizard without counting them as cushions',()=>{
   const {game,progress,events}=fixture('pinball');
   game.currentBall.x=0;game.currentBall.z=-3.35;
@@ -91,187 +218,9 @@ test('actual bank, deflection, shockwave and independent-pair events come from s
   s.shoot(0,-1,.07);settle(s);
   assert.ok(shock.events.some(e=>e.type==='merge'&&e.wave));
   assert.ok(shock.events.some(e=>e.type==='wave-end'&&e.pushed>=1));
-  assert.ok(shock.progress.stats.independentPairs>=2);
-  assert.equal(shock.progress.stats.gentleWave,1);
+  assert.ok(shock.events.some(e=>e.type==="merge"&&e.independentPairs>=2));
+  assert.ok(shock.events.some(e=>e.type==="merge"&&e.power<.1));
 });
-
-test('run-specific counters restart while lifetime totals, single-shot escapes and per-table high scores carry forward',()=>{
-  const p=new PlayerProgression(memoryStorage());
-  const merge={type:'merge',value:32,award:48,score:1050,cushions:2,bumpers:3,deflected:true,waveInduced:true,wave:true,ultimate:false,power:.3,z:-2,shotWaves:1,shotMerges:3,independentPairs:2};
-  for(const a of arenas) {
-    p.record({type:'run',table:a.id});
-    p.record(merge);
-    p.record({...merge,z:2,score:1100});
-    p.record({type:'shot-end',merges:1,escaped:true});
-    p.record({type:'shot-end',merges:0,escaped:false});
-    assert.equal(p.run.streak,0);
-  }
-  assert.equal(p.stats.worldTour,8);assert.equal(p.stats.totalScore,16*48);assert.equal(p.stats.escapes,8);
-  assert.equal(p.stats.hourglassHalves,2);assert.equal(p.stats.crystalBanks,2);assert.equal(p.stats.volcanoWaves,2);
-  p.record({type:'run',table:'crystal'});p.record(merge);assert.equal(p.stats.crystalBanks,2);
-  assert.equal(p.run.banks,1);
-  p.record({type:'run',table:'volcano'});p.record(merge);assert.equal(p.stats.volcanoWaves,2);
-  p.record({type:'board',values:[512,1024,2048]});assert.equal(p.stats.bigThree,1);
-  p.record({...merge,shotWaves:4,power:.05,z:3,panicWave:true});assert.equal(p.stats.shotWaves,4);assert.equal(p.stats.panicWave,1);
-});
-
-test('Wild Blob credits actual merge points, and only its sufficiently large result counts a normal physical wave',()=>{
-  for(const [target,expectedWaves] of [[4,0],[16,1]]){
-    const {game,progress,events}=fixture();game.charge=5;game.currentBall.z=.71;
-    game.balls.push(game.createBall(target,0,0));
-    game.shoot(0,-1,.3);settle(game);
-    assert.equal(events.filter(e=>e.type==='merge').length,1);
-    assert.equal(events.filter(e=>e.type==='wave-end').length,expectedWaves);
-    assert.equal(progress.stats.waves,expectedWaves);assert.equal(progress.stats.merges,1);
-    assert.equal(progress.stats.totalScore,target*4);assert.equal(game.score,target*4);
-    assert.equal(progress.earned.has('waves-1'),Boolean(expectedWaves));
-    assert.ok(progress.earned.has('merges-1'));
-  }
-});
-
-test('all original and new one-time milestone reducers earn exact XP and preserve maximum level on reload',()=>{
-  // Synthetic domain events exercise long-run thresholds without pretending to
-  // simulate a thousand ordinary player shots in the browser.
-  const storage=memoryStorage();let received=0;
-  const p=new PlayerProgression(storage,r=>received+=r.achievements.reduce((sum,a)=>sum+a.xp,0));
-  p.record({type:'discovery',count:11});p.record({type:'board',values:[2,4,8,16,32,512,1024,2048]});
-  const merge={type:'merge',value:1024,award:1024,score:25000,cushions:4,bumpers:3,deflected:true,waveInduced:true,wave:true,ultimate:false,power:.05,z:-2,shotWaves:4,shotMerges:5,independentPairs:2,panicWave:true};
-  for(let i=0;i<1000;i++)p.record({...merge,ultimate:i<2});
-  for(let i=0;i<50;i++)p.record({type:'shot-end',merges:1,escaped:true});
-  p.record({type:'wave-end',pushed:10});
-  for(const a of arenas) {
-    p.record({type:'run',table:a.id});
-    for(let i=0;i<10;i++)p.record({...merge,z:i%2?2:-2});
-  }
-  assert.ok(legacyAchievements.every(a=>p.earned.has(a.id)));
-  assert.equal(legacyAchievements.filter(a=>p.earned.has(a.id)).reduce((sum,a)=>sum+a.xp,0),6000);
-  for(let run=0;run<48;run++) {
-    p.record({type:'run',table:arenas[run%arenas.length].id});
-    for(let i=0;i<25;i++)p.record({...merge,score:50000,z:i%2?2:-2});
-  }
-  assert.equal(p.earned.size,132);assert.equal(p.xp,21800);assert.equal(received,21800);assert.equal(p.level,20);
-  assert.equal(p.select('infinity'),true);
-  p.record(merge);assert.equal(received,21800);
-  const reload=new PlayerProgression(storage);assert.equal(reload.xp,21800);assert.equal(reload.selectedTable,'infinity');
-});
-
-test('bad save data and inaccessible local storage do not grant duplicate rewards or crash',()=>{
-  const storage=memoryStorage();storage.setItem(progressionKey,JSON.stringify({stats:{merges:-3},earned:['merges-1','merges-1','unknown'],selectedTable:'infinity'}));
-  const p=new PlayerProgression(storage);assert.equal(p.xp,25);assert.equal(p.stats.merges,0);assert.equal(p.selectedTable,'classic');
-  p.record({type:'discovery',count:3});assert.equal(p.xp,50);
-  const blocked=new PlayerProgression({getItem(){throw Error('denied');},setItem(){throw Error('denied');}});
-  blocked.record({type:'discovery',count:3});assert.equal(blocked.xp,25);
-});
-
-test('unchanged progress reports skip redundant storage writes while a real milestone persists',()=>{
-  let writes=0;const memory=memoryStorage();
-  const storage={getItem:memory.getItem,setItem(key,value){writes++;memory.setItem(key,value);}};
-  const progress=new PlayerProgression(storage);
-  progress.record({type:'discovery',count:1});
-  const before=writes;
-  progress.record({type:'board',values:[]});progress.record({type:'discovery',count:1});
-  assert.equal(writes,before);
-  progress.record({type:'discovery',count:3});assert.equal(writes,before+1);
-  assert.equal(new PlayerProgression(storage).xp,25);
-});
-
-
-const scoringMerge=(overrides={})=>({type:'merge',value:4,award:4,score:4,cushions:0,bumpers:0,
-  deflected:false,waveInduced:false,wave:false,ultimate:false,power:.5,z:-2,shotWaves:0,shotMerges:1,independentPairs:1,...overrides});
-
-test('v1 backfill awards each saved board score once, freezes prior access before retroactive XP, and preserves selection',()=>{
-  const storage=memoryStorage(),rewards=[];
-  storage.setItem(progressionKey,JSON.stringify({version:1,stats:{merges:1,discovered:3,shotMerges:2,escapes:1},
-    earned:['merges-1','discovered-3','shotMerges-2','escapes-1'],tableScores:{classic:50000,crystal:50000},selectedTable:'crystal'}));
-  let p=new PlayerProgression(storage,r=>rewards.push(r));
-  assert.equal(p.xp,475);assert.equal(p.level,2);assert.equal(p.selectedTable,'crystal');
-  assert.deepEqual([...p.grandfatheredTables],['classic','crystal']);
-  assert.equal(p.isUnlocked('capsule'),false);assert.equal(p.isUnlocked('infinity'),false);
-  assert.equal(p.earned.size,10);assert.equal(p.stats.mergeRuns,0);
-  const stored=JSON.parse(storage.getItem(progressionKey));assert.equal(stored.version,2);assert.deepEqual(stored.grandfatheredTables,['classic','crystal']);
-  p=new PlayerProgression(storage,r=>rewards.push(r));assert.equal(p.xp,475);assert.equal(p.selectedTable,'crystal');
-  p.record({type:'board',values:[2]});assert.equal(p.xp,475);assert.equal(rewards.length,0);
-});
-
-test('legacy Infinity access remains through lowered displayed level and later earned XP without repeated table notices',()=>{
-  const storage=memoryStorage(),rewards=[];
-  const stats=Object.fromEntries(legacyAchievements.map(a=>[a.stat,Math.max(...legacyAchievements.filter(other=>other.stat===a.stat).map(other=>other.target))]));
-  storage.setItem(progressionKey,JSON.stringify({version:1,stats,earned:legacyAchievements.map(a=>a.id),selectedTable:'infinity'}));
-  const p=new PlayerProgression(storage,r=>rewards.push(r));
-  assert.equal(p.xp,6000);assert.equal(p.level,7);assert.equal(p.selectedTable,'infinity');
-  assert.ok(arenas.every(a=>p.isUnlocked(a.id)));
-  for(let run=0;run<4;run++) {
-    p.record({type:'run',table:'infinity'});
-    for(let i=0;i<25;i++)p.record(scoringMerge({score:50000,shotMerges:2,wave:true,shotWaves:1}));
-  }
-  assert.ok(p.level>=9);assert.ok(p.xp>6000);assert.ok(rewards.every(r=>r.tables.length===0));
-  const reload=new PlayerProgression(storage);assert.equal(reload.selectedTable,'infinity');assert.equal(reload.xp,p.xp);
-});
-
-test('fresh version-2 board availability follows only the new cumulative level boundaries',()=>{
-  const subset=new Map([[0,[]]]);
-  for(const a of achievements) for(const [xp,ids] of [...subset]) if(!subset.has(xp+a.xp)) subset.set(xp+a.xp,[...ids,a.id]);
-  function player(xp) {
-    const storage=memoryStorage();assert.ok(subset.has(xp));
-    storage.setItem(progressionKey,JSON.stringify({version:2,earned:subset.get(xp),grandfatheredTables:[]}));
-    return new PlayerProgression(storage);
-  }
-  assert.equal(player(50).isUnlocked('crystal'),false);
-  for(const arena of arenas.slice(1)) {
-    const threshold=levelThresholds[arena.level-1];
-    assert.equal(player(threshold-25).isUnlocked(arena.id),false,arena.id);
-    assert.equal(player(threshold).isUnlocked(arena.id),true,arena.id);
-  }
-});
-
-test('per-board goals use a single run best, are distinct for all boards, and never repeat',()=>{
-  const storage=memoryStorage(),rewards=[];
-  const p=new PlayerProgression(storage,r=>rewards.push(...r.achievements));
-  for(const board of arenas) {
-    p.record({type:'run',table:board.id});
-    for(const goal of [5000,25000,50000]) {
-      p.record(scoringMerge({score:goal-1}));assert.equal(p.earned.has(`tableScore-${board.id}-${goal}`),false);
-      p.record(scoringMerge({score:goal}));assert.ok(p.earned.has(`tableScore-${board.id}-${goal}`));
-    }
-    p.record({type:'run',table:board.id});p.record(scoringMerge({score:500}));
-    assert.equal(p.tableScores[board.id],50000);
-  }
-  const boardRewards=rewards.filter(a=>a.boardId);
-  assert.equal(boardRewards.length,24);assert.equal(boardRewards.reduce((sum,a)=>sum+a.xp,0),1400);
-  assert.equal(new PlayerProgression(storage).xp,p.xp);
-});
-
-test('independent qualifying runs credit immediately, only once each, and restart/reload cannot farm counters',()=>{
-  const storage=memoryStorage(),rewards=[];
-  let p=new PlayerProgression(storage,r=>rewards.push(...r.achievements));
-  for(let i=1;i<=24;i++)p.record(scoringMerge({wave:i<=5,shotWaves:1,shotMerges:i===2?2:1,score:i*4}));
-  assert.equal(p.stats.mergeRuns,0);assert.equal(p.stats.waveRuns,1);assert.equal(p.stats.comboRuns,1);
-  p.record(scoringMerge({score:100}));assert.equal(p.stats.mergeRuns,1);assert.ok(p.earned.has('mergeRuns-1'));
-  for(let i=0;i<50;i++)p.record(scoringMerge({wave:true,shotWaves:1,shotMerges:2}));
-  assert.deepEqual(runSeries.map(s=>p.stats[s.stat]),[1,1,1]);
-  for(let i=0;i<15;i++)p.record({type:'run',table:'classic'});
-  assert.deepEqual(runSeries.map(s=>p.stats[s.stat]),[1,1,1]);
-  for(let i=1;i<=5;i++)p.record(scoringMerge({wave:true,shotWaves:1,shotMerges:i===2?2:1}));
-  assert.equal(p.stats.waveRuns,2);assert.ok(p.earned.has('waveRuns-2'));assert.equal(p.stats.comboRuns,2);
-  p=new PlayerProgression(storage,r=>rewards.push(...r.achievements));
-  p.record(scoringMerge({shotMerges:1}));assert.equal(p.stats.comboRuns,2);
-  p.record(scoringMerge({shotMerges:2}));assert.equal(p.stats.comboRuns,3);assert.ok(p.earned.has('comboRuns-3'));
-  p.record(scoringMerge({shotMerges:4}));assert.equal(p.stats.comboRuns,3);
-  assert.equal(rewards.filter(a=>a.series).reduce((sum,a)=>sum+a.xp,0),900);
-});
-
-test('staggered series checkpoints preserve the cumulative pacing floor',()=>{
-  for(const series of runSeries) {
-    const milestones=achievements.filter(a=>a.series===series.stat);
-    assert.deepEqual(milestones.map(a=>a.target),Array.from({length:16},(_,i)=>series.first+i*3));
-    assert.ok(milestones.every(a=>a.xp===300));
-  }
-  const latestBeforeInfinity=6000-150-100+7*175;
-  assert.equal(latestBeforeInfinity,6975);assert.equal(latestBeforeInfinity+24*300,14175);
-  assert.ok(latestBeforeInfinity+24*300<levelThresholds[19]);
-});
-
-
 
 test('real multi-bank merges count distinct rails, but unrelated deflections cannot copy someone else\'s bank',()=>{
   const double=fixture();
@@ -286,7 +235,7 @@ test('real multi-bank merges count distinct rails, but unrelated deflections can
   unrelated.game.shoot(1,0,.8);settle(unrelated.game);
   const merge=unrelated.events.find(e=>e.type==='merge');
   assert.equal(merge.value,8);assert.equal(merge.cushions,0);assert.equal(merge.deflected,true);
-  assert.equal(unrelated.progress.stats.bankMerges,0);assert.equal(unrelated.progress.stats.deflectionMerges,1);
+  assert.equal(unrelated.progress.stats.bankMerges,0);
 });
 
 test('a bank paid on the first actual merge does not count again on the resulting chain blob',()=>{
@@ -319,61 +268,4 @@ test('repeated actual wall or bumper contacts while wedged count once until phys
 });
 
 
-test('representative synthetic solid runs reach Infinity in the target range on Classic and rotating unlocked arenas',()=>{
-  // Domain-event scenarios, not a physical player simulation: a 40-merge 5,100
-  // point run or a 60-merge 7,200 point run with naturally varied achievements.
-  for(const [mergeCount,rotate,expected] of [[40,false,38],[40,true,36],[60,false,38],[60,true,35]]) {
-    const p=new PlayerProgression();let run=0;
-    while(run<60&&!p.isUnlocked('infinity')) {
-      run++;
-      const unlocked=arenas.filter(a=>p.isUnlocked(a.id));
-      const table=rotate?unlocked[(run-1)%unlocked.length].id:'classic';
-      p.record({type:'run',table});
-      p.record({type:'discovery',count:Math.min(11,3+Math.floor(run/4))});
-      p.record({type:'board',values:[2,4,8,16,32,64,128,256].slice(0,Math.min(8,4+Math.floor(run/6)))});
-      let score=0,shotWaves=0;
-      for(let i=0;i<mergeCount;i++) {
-        const value=[4,8,16,32,64,128,256,512][i%8];score+=value;
-        const wave=value>=32;shotWaves+=wave?1:0;const shotMerges=i%3+1;
-        p.record(scoringMerge({value,award:value,score,cushions:i%19===5?2:i%7===1?1:0,
-          bumpers:table==='pinball'&&i%19===5?3:0,deflected:i%10===2,waveInduced:i%13===3,
-          wave,z:i%2?1:-1,shotWaves,shotMerges,independentPairs:shotMerges}));
-        if(shotMerges===3||i===mergeCount-1) {
-          p.record({type:'shot-end',merges:shotMerges,escaped:i%13===2});shotWaves=0;
-          if(i%12===2)p.record({type:'shot-end',merges:0,escaped:false});
-        }
-      }
-    }
-    assert.equal(run,expected);assert.ok(run>=25&&run<=40);assert.ok(p.isUnlocked('infinity'));
-  }
-});
 
-test('new board badges are awarded only on live unlocks, persist across reload, and clear individually on preview',()=>{
-  const storage=memoryStorage(),rewards=[];
-  // Deliberately pending legitimate legacy stats in a current-schema fixture
-  // simulate several automatic rewards without granting old-curve access.
-  const stats=Object.fromEntries(legacyAchievements.map(a=>[a.stat,Math.max(...legacyAchievements.filter(b=>b.stat===a.stat).map(b=>b.target))]));
-  storage.setItem(progressionKey,JSON.stringify({version:2,stats,earned:[],grandfatheredTables:[],selectedTable:'classic'}));
-  let p=new PlayerProgression(storage,r=>rewards.push(r));
-  assert.equal(p.unseenBoards.size,0);
-  p.record({type:'discovery',count:11});
-  assert.deepEqual([...p.unseenBoards],['crystal','capsule','hourglass']);
-  assert.deepEqual(rewards[0].tables.map(a=>a.id),[...p.unseenBoards]);
-  p=new PlayerProgression(storage);assert.deepEqual([...p.unseenBoards],['crystal','capsule','hourglass']);
-  assert.equal(p.previewBoard('infinity'),false);assert.equal(p.unseenBoards.size,3);
-  assert.equal(p.previewBoard('crystal'),true);assert.equal(p.previewBoard('crystal'),false);
-  assert.equal(p.selectedTable,'classic');assert.deepEqual([...p.unseenBoards],['capsule','hourglass']);
-  p=new PlayerProgression(storage);assert.deepEqual([...p.unseenBoards],['capsule','hourglass']);
-  assert.equal(p.previewBoard('hourglass'),true);assert.deepEqual([...p.unseenBoards],['capsule']);
-  p.record({type:'board',values:[2]});assert.deepEqual([...p.unseenBoards],['capsule']);
-});
-
-test('legacy and retroactive unlocks, grandfathered access and pre-badge v2 saves never fabricate notifications',()=>{
-  const storage=memoryStorage(),rewards=[];
-  storage.setItem(progressionKey,JSON.stringify({version:1,earned:legacyAchievements.map(a=>a.id),tableScores:{classic:50000},selectedTable:'infinity',unseenBoards:['infinity']}));
-  let p=new PlayerProgression(storage,r=>rewards.push(r));
-  assert.equal(p.selectedTable,'infinity');assert.equal(p.unseenBoards.size,0);assert.equal(rewards.length,0);
-  p=new PlayerProgression(storage);assert.equal(p.unseenBoards.size,0);
-  storage.setItem(progressionKey,JSON.stringify({version:2,earned:legacyAchievements.map(a=>a.id),grandfatheredTables:['infinity'],selectedTable:'infinity'}));
-  p=new PlayerProgression(storage);assert.equal(p.unseenBoards.size,0);assert.equal(p.selectedTable,'infinity');
-});

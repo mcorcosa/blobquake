@@ -11,7 +11,7 @@ const liftNotes = [0, 4, 9];
 const liftSlots = liftNotes.map((_, i) => 'lift' + i);
 const meterRates = [.87, .976, 1.095, 1.23, 1.38];
 const meterVolumes = [.21, .24, .27, .30, .335];
-const rewardSounds = ['achievement', 'level', 'board'];
+const rewardSounds = ['achievement', 'level'];
 const bannerSounds = ['double', 'triple', 'havoc'];
 const menuVolumes = { open: .19, close: .165, tap: .15, preview: .155, switch: .245 };
 
@@ -189,6 +189,21 @@ export class MergeAudio {
     this.splash(bank ? 'bank' : 'hit', now + .004, .29 + strength * .61, .93 + .14 * this.random());
   }
 
+  playJourney(kind) {
+    if(!this.audible)return;
+    const now=this.context.currentTime;
+    if(kind==='lift') {
+      this.splash('comet',now,.235,1.05,0,'journey-lift');
+      return;
+    }
+    if(kind==='reveal') {
+      this.cancelLiquid('journey-lift');
+      this.splash('board',now,.31,1.07,0,'journey-board');
+      this.splash('bloom',now+.14,.20,1.12,0,'journey-bloom');
+      return;
+    }
+  }
+
   cancelLiquid(...kinds) {
     for (const kind of kinds) {
       const voice = this.liquid.get(kind);
@@ -326,7 +341,7 @@ export class MergeAudio {
   queueReward(batch) {
     // The notice accumulates unlocks through a shot. Announce only a
     // promotion, and let the strongest notice win within the same frame.
-    const rank = batch.tables.length ? 2 : batch.level > batch.fromLevel ? 1 : 0;
+    const rank = batch.level > batch.fromLevel ? 1 : 0;
     if (this.notice === batch && rank <= this.noticeRank) return;
     this.notice = batch;
     this.noticeRank = rank;
@@ -361,7 +376,7 @@ export class MergeAudio {
     if (reward) {
       const previous = this.liquid.get('reward');
       if (previous?.start > now) start = previous.start;
-      this.splash(reward, start, reward === 'board' ? .24 : .225, 1, 0, 'reward');
+      this.splash(reward, start, .225, 1, 0, 'reward');
       this.nextReward = start + .43;
     }
   }

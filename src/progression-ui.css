@@ -2,9 +2,6 @@
    responsive portrait column, while the sheet fits the available playfield. */
 .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .player-strip { gap:12px; }
-.player-strip .level-button { gap:8px; padding:3px 10px; }
-.level-button strong { font-family:Blob Score,sans-serif; font-weight:700; font-size:14px; }
-.level-button .book-icon { flex:none; color:var(--lime); width:18px; height:18px; }
 .player-strip .board-entry { position:relative; isolation:isolate; justify-content:center; flex:none; top:-1px;
   width:clamp(89px,30cqw,116px); min-width:0!important; height:calc(100% + 2px); padding:0 6px 0 23px;
   font:700 clamp(12px,4cqw,16px)/1 Blob Score,sans-serif!important; white-space:nowrap; border:1px solid #b989ff;
@@ -134,7 +131,6 @@
 .progress-confirm p { color:#fff8ee; margin:0 0 5px; font-size:14px; line-height:1.45; }
 @container (max-width:345px) {
   .player-strip { gap:8px; }
-  .player-strip .level-button { gap:5px; padding:3px 7px; }
   .board-entry .board-stack { left:-6px; transform:scale(.88); }
   .progress-dialog { padding-left:11px; padding-right:11px; }
   .progress-hero { gap:8px; padding:9px; }
@@ -188,8 +184,9 @@
 .progress-score-header .progress-goal-best { font:700 29px/1.1 Blob Score,sans-serif; color:var(--progress-lime); }
 .progress-score-header .progress-eyebrow { font-size:12px; letter-spacing:.5px; }
 .score-milestone-card .progress-meter { height:7px; margin:7px 0 8px; }
-.progress-milestones { position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin:7px 0 1px; }
-.progress-milestones::before { content:''; position:absolute; z-index:-1; left:16%; right:16%; top:13px; height:3px; background:#ab78df77; border-radius:3px; }
+.progress-milestones { position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:7px 0 1px; }
+.progress-milestones:has(.progress-milestone:nth-child(2))::before { content:''; position:absolute; z-index:-1; left:25%; right:25%; top:13px; height:3px; background:#ab78df77; border-radius:3px; }
+.progress-milestones:has(.progress-milestone:only-child) { grid-template-columns:1fr; }
 .progress-milestone { text-align:center; display:grid; justify-items:center; gap:3px; color:#f0d8ff; line-height:1.1; }
 .milestone-seal { display:grid; place-items:center; width:29px; height:29px; border:1.5px solid #e6bcff; border-radius:50%; background:#4d2c75; color:#ffdd79; }
 .progress-milestone.won .milestone-seal { background:var(--progress-lime); color:#2f3e19; border-color:#f6ffb5; }

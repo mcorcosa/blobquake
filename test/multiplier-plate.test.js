@@ -23,7 +23,7 @@ test('multiplier plate hangs below the dial, above the rail and outside fixed co
       assert.ok(Math.abs(plate.x-pose.x*rig.scale)<6,`${arena.id} centered beneath dial`);
       assert.equal(plate.links.length,2);
       for(const link of plate.links) {
-        assert.ok(link.y2>link.y1&&link.y2-link.y1<12,`${arena.id} short hanging links`);
+        assert.ok(link.y2>link.y1&&link.y2-link.y1<12,`${arena.id} ${width}x${height} short hanging links ${JSON.stringify({link,pose,plate})}`);
         assert.ok(link.x2>l&&link.x2<r&&link.y2>=t);
       }
       const mx=rig.x*rig.scale,my=rig.edge+rig.y*rig.scale,collar=15*rig.scale;
@@ -32,5 +32,15 @@ test('multiplier plate hangs below the dial, above the rail and outside fixed co
       first??=plate;if(Math.abs(plate.x-first.x)+Math.abs(plate.y-first.y)>.15)moved=true;
     }
     assert.ok(moved,`${arena.id} actual dial hop moves the plate`);
+  }
+});
+
+test('enlarged round face meets portrait and compact targets without changing camera angle',()=>{
+  const camera=new PerspectiveCamera();
+  for(const [w,h,id,minimum] of [[390,626,'classic',27.5],[390,626,'volcano',22.4],[320,402,'volcano',13.5],[300,250,'classic',13.5],[560,770,'classic',33]]) {
+    const arena=arenas.find(a=>a.id===id);fitPoolCamera(camera,w,h,arena);
+    const rig=fitTwinElbows(camera,arena,w,h,gaugeAnchor(arena).project(camera));
+    assert.ok(151*rig.dialSize*rig.scale>=minimum,`${id} ${w}x${h} face diameter`);
+    assert.equal(camera.fov,27);assert.ok(rig.edge-rig.headroom*rig.scale>=0);
   }
 });

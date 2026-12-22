@@ -8,15 +8,32 @@ const sampleStep = .68;
 const tubeRadius = 7.55;
 const dialScale = .24;
 
+function plateMetrics(edge) {
+  const plateFont=Math.min(12.5,Math.max(9.5,edge*.255),edge*.40);
+  const plateHeight=plateFont*1.20;
+  const linkGap=Math.max(2.4,Math.min(3.25,edge*.075));
+  return {plateFont,plateHeight,linkGap,stackBelow:plateHeight+linkGap+1.4};
+}
+
+export function largerDialHeadroom(edge,railScale,height) {
+  const baseline=Math.max(edge,Math.min(30,height*.18));
+  const {stackBelow}=plateMetrics(baseline);
+  const oldScale=Math.min(railScale,baseline*.985/(114*dialScale+22));
+  const oldHousing=Math.min(208*dialScale*oldScale,Math.max(0,baseline-stackBelow-1.6));
+  // Reclaim only the headroom needed for a 45% larger dial, including the
+  // same linked sign and a small top margin at its new size.
+  const target=oldHousing*1.45+plateMetrics(baseline+oldHousing*.45).stackBelow+1.6;
+  return Math.max(baseline,Math.min(height*.22,target));
+}
+
 export function fitTwinElbows(camera, arena, width, height, projectedAnchor) {
   const edge = (1 - projectedAnchor.y) * height / 2;
   const railScale = projectedAnchor.x * width / 290;
-  const plateFont=Math.min(12.5,Math.max(9.5,edge*.255),edge*.40);
-  const plateHeight=plateFont*1.20;
-  const linkGap=Math.max(2.4,Math.min(3.5,edge*.075));
-  const stackBelow=plateHeight+linkGap+1.4;
+  const {plateFont,plateHeight,linkGap,stackBelow}=plateMetrics(edge);
   const scale=Math.min(railScale,edge*.985/(114*dialScale+22));
-  const dialSize=Math.min(dialScale,Math.max(.03,(edge-stackBelow-1.6)/(208*scale)));
+  const socketSpace=socketX[arena.id]*railScale/scale;
+  const dialLimit=Math.min(.34,(socketSpace-12)*dialScale/34);
+  const dialSize=Math.min(dialLimit,Math.max(.03,(edge-stackBelow-1.6)/(208*scale)));
   const collarX=34*dialSize/dialScale;
   const dialY=-stackBelow/scale-94*dialSize;
   const headroom=114*dialSize-dialY;

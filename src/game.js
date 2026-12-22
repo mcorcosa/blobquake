@@ -1,6 +1,6 @@
 import { maxEvolution, isEvolution, baseTierDiscoveries, parseTierDiscovery, tierDiscoveryId } from './roster.js';
 import { findSpawnPoint } from './spawn-placement.js';
-import { arenas, getArena, findArenaPoint, resolveArenaContact, boundaryAt } from './arenas.js';
+import { arenas, getArena, resolveArenaContact, boundaryAt } from './arenas.js';
 
 export const fullCharge = 5;
 export const styleMultiplier = charge => 1 + charge / fullCharge;
@@ -118,11 +118,13 @@ export class PoolGame {
     this.journeyIndex=arenas.findIndex(arena=>arena.id===this.tableId);
     this.boardsReached=1;
     this.pendingJourney=0;
+    this.journeyOpener=false;
     this.boardScores=Object.fromEntries(arenas.map(arena=>[arena.id,0]));
     this.shot = null;
     this.shotCount = 0;
     this.runBanks = 0;
     this.runChainBonuses = 0;
+    this.runTierDiscovered = new Set();
     this.charge = 0;
     this.balls = [];
     this.mergeEvents = [];
@@ -164,6 +166,8 @@ export class PoolGame {
     for(const value of values) {
       if(!isEvolution(value))continue;
       const id=tierDiscoveryId(value,stage);
+      // Run grading counts real encounters independently of lifetime unlocks.
+      this.runTierDiscovered.add(id);
       if(this.tierDiscovered.has(id))continue;
       this.tierDiscovered.add(id);fresh.push({value,stage});
     }
@@ -188,8 +192,8 @@ export class PoolGame {
   }
 
   get wildBall() {
-    if (this.phase === 'ready') return this.charge === fullCharge ? this.currentBall : undefined;
-    if (this.phase === 'moving' && this.shot?.charge === fullCharge && !this.shot.contacted) {
+    if (this.phase === 'ready') return !this.journeyOpener && this.charge === fullCharge ? this.currentBall : undefined;
+    if (this.phase === 'moving' && this.shot?.charge === fullCharge && !this.shot.discharged) {
       return this.balls.find(ball => ball.id === this.launchId);
     }
   }
@@ -204,14 +208,14 @@ export class PoolGame {
   launchCandidate() {
     if (this.phase === 'ready') return this.currentBall;
     if (!this.canFlow) return null;
-    const position = this.findSpawnPosition();
-    if (!position) return null;
-    return { ...position, value: this.nextValue, radius: this.radiusFor(this.nextValue),
-      vx: 0, vz: 0, ghost: true };
+    const placement=this.nextPlacement();
+    if(!placement)return null;
+    return {...placement,vx:0,vz:0,ghost:true};
   }
 
   get launchCharge() {
-    return this.canFlow && this.shot && !this.shot.merges && !this.shot.discharged
+    if(this.journeyOpener)return 0;
+    return this.canFlow && this.shot && !this.shot.setup && !this.shot.merges && !this.shot.discharged
       ? Math.max(0, this.charge - 1) : this.charge;
   }
 
@@ -221,6 +225,14 @@ export class PoolGame {
 
   findSpawnPosition(value = this.nextValue) {
     return findSpawnPoint(this.settings, this.radiusFor(value), this.balls);
+  }
+
+  nextPlacement() {
+    let value=this.nextValue,position=this.findSpawnPosition(value),second=false;
+    if(!position&&this.secondNextValue!==value) {
+      value=this.secondNextValue;position=this.findSpawnPosition(value);second=true;
+    }
+    return position?{...position,value,radius:this.radiusFor(value),second}:null;
   }
 
   isNearSpawnZone(ball) {
@@ -238,7 +250,7 @@ export class PoolGame {
 
   finishShot(position) {
     if (this.shot) {
-      if (!this.shot.merges && !this.shot.discharged) this.charge = Math.max(0, this.charge - 1);
+      if (!this.shot.setup && !this.shot.merges && !this.shot.discharged) this.charge = Math.max(0, this.charge - 1);
       this.onProgress?.({type:'shot-end',merges:this.shot.merges,escaped:this.shot.threatened && !this.spawnWarning && !!position});
       this.shot = null;
     }
@@ -255,16 +267,21 @@ export class PoolGame {
     const ball=this.createBall(value,position.x,position.z);
     this.balls.push(ball);
     this.discover(ball.value);
-    if(!second)this.nextValue=this.secondNextValue;
-    this.secondNextValue=generateValue(this.highest,this.random,this.ultimateCount);
+    const drawn=generateValue(this.highest,this.random,this.ultimateCount);
+    if(second) {
+      // The blocked preview remains available in slot two; a fresh draw
+      // leads the queue so that one obstruction cannot pin NEXT indefinitely.
+      this.secondNextValue=this.nextValue;
+      this.nextValue=drawn;
+    } else {
+      this.nextValue=this.secondNextValue;
+      this.secondNextValue=drawn;
+    }
     return ball;
   }
 
   spawnNext() {
-    let position=this.findSpawnPosition(),second=false;
-    if(!position&&this.secondNextValue!==this.nextValue) {
-      position=this.findSpawnPosition(this.secondNextValue);second=!!position;
-    }
+    const position=this.nextPlacement();
     this.finishShot(position);
     this.ultimateProtectionFor=0;
     this.ultimateProtectionHitIds.clear();
@@ -272,8 +289,14 @@ export class PoolGame {
     this.ultimateTipPending=false;
     this.launchId=null;
     this.launchLeftZone=false;
-    if(!position){this.phase='gameover';this.currentId=null;return false;}
-    const ball=this.consumeNext(position,second);
+    if(!position){
+      this.phase='gameover';this.currentId=null;
+      this.onProgress?.({type:'run-end',score:this.score,shotCount:this.shotCount,runBanks:this.runBanks,
+        runChainBonuses:this.runChainBonuses,runTierDiscovered:this.runTierDiscovered,boardsReached:this.boardsReached,
+        ultimateCount:this.ultimateCount});
+      return false;
+    }
+    const ball=this.consumeNext(position,position.second);
     this.currentId=ball.id;this.phase='ready';this.reportBoard();return true;
   }
 
@@ -282,30 +305,8 @@ export class PoolGame {
   beginJourney() {
     const nextIndex=this.journeyIndex+this.pendingJourney;
     const arena=arenas[nextIndex%arenas.length],settings=this.settingsFor(arena.id);
-    const heroes=[...this.balls].sort((a,b)=>b.value-a.value||a.id-b.id).slice(0,3);
-    const blocked={x:0,z:settings.spawnZ,radius:settings.spawnZoneRadius+.45};
-    const patterns=[[[0,-3.8],[-1.65,-1.7],[1.65,-1.7]],
-      [[-1.45,-4.9],[1.45,-4.9],[0,-1.1]],[[0,-5],[0,-2],[0,1]],
-      [[-1.45,-4.5],[1.45,-2.5],[-1.45,.3]]];
-    let carry=null;
-    for(const gap of [.24,.12,.04,.012]) {
-      for(const targets of patterns) {
-        const placed=[],candidate=[];
-        for(const [index,ball] of heroes.entries()) {
-          const [x,z]=targets[index],zone={x,z,r:4};
-          const occupied=[blocked,...placed];
-          const position=findArenaPoint(arena,ball.radius,zone,occupied,gap)??findArenaPoint(arena,ball.radius,{...zone,r:20},occupied,gap);
-          if(!position)break;
-          placed.push({...position,radius:ball.radius});
-          candidate.push({id:ball.id,ball,from:{x:ball.x,z:ball.z},to:position});
-        }
-        if(candidate.length===heroes.length){carry=candidate;break;}
-      }
-      if(carry)break;
-    }
-    if(!carry)throw new Error(`No legal carry plan for ${arena.id}`);
     this.finishShot(this.findSpawnPosition()??this.findSpawnPosition(this.secondNextValue));
-    this.journey={arena,settings,nextIndex,name:journeyBoardName(nextIndex),boardsReached:this.boardsReached+this.pendingJourney,carry};
+    this.journey={arena,settings,nextIndex,name:journeyBoardName(nextIndex),boardsReached:this.boardsReached+this.pendingJourney};
     this.phase='transition';this.currentId=null;this.pendingJourney=0;
     if(!this.onJourney?.(this.journey)){this.commitJourney();this.finishJourney();}
   }
@@ -316,8 +317,9 @@ export class PoolGame {
     journey.committed=true;this.settings=journey.settings;this.journeyIndex=journey.nextIndex;this.boardsReached=journey.boardsReached;
     this.ultimateProtectionFor=0;this.ultimateProtectionHitIds.clear();this.ultimateTip=null;this.ultimateTipPending=false;
     this.launchId=null;this.launchLeftZone=false;this.settledFor=0;this.shockwaves=[];
-    this.balls=journey.carry.map(({ball,to})=>{Object.assign(ball,to,{vx:0,vz:0,reaction:null,reactionFor:0});return ball;});
-    this.onProgress?.({type:'journey',table:this.tableId});
+    this.balls=[];
+    this.journeyOpener=true;
+    this.onProgress?.({type:'journey',table:this.tableId,boardsReached:this.boardsReached});
     this.reportBoard();
     return true;
   }
@@ -337,7 +339,7 @@ export class PoolGame {
     let ball = candidate;
     if (candidate.ghost) {
       this.finishShot(candidate);
-      ball = this.consumeNext(candidate);
+      ball = this.consumeNext(candidate,candidate.second);
       this.currentId = ball.id;
       this.reportBoard();
     }
@@ -346,8 +348,9 @@ export class PoolGame {
     this.shot = {
       power: Math.min(power, 1), threatened: this.spawnWarning, merges: 0,
       waves: 0, independent: 0, traces: new Map(),
-      charge: this.charge, banked: false, contacted: false, discharged: false,
+      charge: this.journeyOpener?0:this.charge, setup:this.journeyOpener, banked: false, contacted: false, discharged: false,
     };
+    this.journeyOpener=false;
     const speed = minShotSpeed + (maxShotSpeed - minShotSpeed) * Math.min(power, 1);
     ball.vx = dx / length * speed;
     ball.vz = dz / length * speed;
@@ -468,12 +471,14 @@ export class PoolGame {
             const distance = Math.hypot(dx, dz);
             if (distance > contact) continue;
 
-            if (this.shot && !this.shot.contacted && (a.id === this.launchId || b.id === this.launchId)) {
+            const launchContact = this.shot && (a.id === this.launchId || b.id === this.launchId);
+            const jokerContact = launchContact && this.shot.charge === fullCharge && !this.shot.discharged;
+            if (launchContact) {
               this.shot.contacted = true;
-              if (this.shot.charge === fullCharge) {
+              const target = a.id === this.launchId ? b : a;
+              if (jokerContact && target.value < maxEvolution) {
                 // The launch footprint was ordinary until this real contact.
-                // Match the target's tier once, independently of array order.
-                const target = a.id === this.launchId ? b : a;
+                // Quasar contacts rebound; the first eligible match spends Joker.
                 this.shot.discharged = true;
                 this.charge = 2;
                 this.merge(i, j, target.value);
@@ -482,7 +487,7 @@ export class PoolGame {
               }
             }
 
-            if (a.value === b.value) {
+            if (!jokerContact && a.value === b.value) {
               this.merge(i, j);
               merged = true;
               break search;
@@ -644,7 +649,9 @@ export class PoolGame {
       if (!ta.merged&&!tb.merged) shot.independent++;
       if(event.shockwave) shot.waves++;
       const panicWave=!!event.shockwave && (threatenedBefore||this.spawnWarning) && Math.hypot(event.x,event.z-this.settings.spawnZ)<=this.settings.spawnZoneRadius;
+      const jokerMatch=shot.discharged&&(a.id===this.launchId||b.id===this.launchId);
       this.onProgress({type:'merge',...combined,value:event.value,award:event.award,score:this.score,boardScore:this.boardScores[this.tableId],ultimate:!!event.ultimate,
+        jokerMatch,jokerQuasarMatch:jokerMatch&&!!shot.jokerQuasarRebound,
         wave:!!event.shockwave,power:shot.power,z:event.z,panicWave,shotMerges:shot.merges,shotWaves:shot.waves,independentPairs:shot.independent});
       shot.traces.delete(a.id); shot.traces.delete(b.id);
       if(result) {
@@ -823,6 +830,10 @@ export class PoolGame {
 
     const closing = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
     if (closing >= 0) return;
+    if(this.shot?.charge===fullCharge&&!this.shot.discharged&&
+      ((a.id===this.launchId&&b.value===maxEvolution)||(b.id===this.launchId&&a.value===maxEvolution))) {
+      this.shot.jokerQuasarRebound=true;
+    }
     if (this.shot && closing < -.01) {
       const ta=this.trace(a),tb=this.trace(b);
       const waveInduced=ta.waveInduced||tb.waveInduced;

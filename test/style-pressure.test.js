@@ -143,21 +143,60 @@ test('Wild Blob matches once and normal same-tier chain merges lock ×2 for the 
   assert.equal(game.shot,null);
 });
 
-test('Wild Blob can match 2048 into a real Ultimate with ordinary shockwave and protection', () => {
-  const game=new PoolGame();
-  game.charge=5;
-  game.currentBall.z=1.42;
-  game.balls.push(game.createBall(2048,0,0));
-  game.shoot(0,-1,.3);
-  game.step();
-  assert.equal(game.mergeEvents.length,1);
-  const event=game.mergeEvents[0];
-  assert.equal(event.value,4096);assert.equal(event.award,8192);
-  assert.equal(event.ultimate,true);assert.equal(event.shockwave.ultimate,true);
-  assert.equal(game.highest,2048);assert.ok(game.discovered.has(2048));
-  assert.equal(game.charge,2);assert.ok(game.ultimateProtectionFor>0);
-  assert.equal(game.shockwaves.length,1);
-  assert.equal(game.balls.length,0);
+test('Joker rebounds from Quasar, including synthetic equal tiers in either order, without spending charge', () => {
+  for (const value of [2,2048]) for (const reverse of [false,true]) {
+    const game=new PoolGame({random:()=>0});
+    const shooter=game.createBall(value,0,4.4),quasar=game.createBall(2048,0,4.4-shooter.radius-game.radiusFor(2048)-.01);
+    game.balls=reverse?[quasar,shooter]:[shooter,quasar];game.currentId=shooter.id;game.charge=5;
+    assert.ok(game.shoot(0,-1,.55));game.step();
+    assert.equal(game.wildBall,shooter);assert.equal(game.shot.contacted,true);
+    assert.equal(game.shot.discharged,false);assert.equal(game.charge,5);
+    assert.equal(game.score,0);assert.equal(game.shockwaves.length,0);
+    assert.equal(game.balls.length,2);assert.equal(game.launchCandidate(),null);
+    assert.ok(shooter.vz>quasar.vz,'physical rebound separates the pair');
+    game.recordBounce(shooter,'cushion','x+');assert.equal(game.shot.banked,false);
+    settle(game);assert.equal(game.score,0);assert.equal(game.charge,4);assert.equal(game.wildBall,undefined);
+  }
+});
+
+test('Joker glances off Quasar then matches a viable blob once at the original multiplier',()=>{
+  const game=new PoolGame({random:()=>0});game.charge=5;
+  const shooter=game.currentBall,quasar=game.createBall(2048,-1.4,2.1),target=game.createBall(4,1.9,-1.6);
+  game.balls.push(quasar,target);assert.ok(game.shoot(0,-1,.8));
+  for(let i=0;i<100&&!game.shot.contacted;i++)game.step();
+  assert.equal(game.wildBall,shooter);assert.equal(game.charge,5);assert.equal(game.score,0);
+  assert.equal(game.shot.discharged,false);assert.equal(game.shot.banked,false);assert.equal(game.launchCandidate(),null);
+  for(let i=0;i<180&&!game.shot.discharged;i++)game.step();
+  assert.deepEqual(game.mergeEvents.map(e=>[e.value,e.award]),[[8,16]]);
+  assert.equal(game.charge,2);assert.equal(game.wildBall,undefined);assert.ok(game.balls.includes(quasar));assert.ok(!game.balls.includes(target));
+  assert.equal(game.runBanks,0);assert.equal(game.ultimateCount,0);assert.equal(game.shockwaves.length,0);
+});
+
+test('Joker stays armed through repeated Quasar and rail rebounds until a missed shot settles',()=>{
+  const game=new PoolGame({random:()=>0});game.charge=5;
+  const shooter=game.currentBall;game.balls.push(game.createBall(2048,0,2.1));
+  let contacts=0,rails=0;const rebound=game.rebound.bind(game),bounce=game.recordBounce.bind(game);
+  game.rebound=(a,b,nx,nz,overlap)=>{
+    if((a===shooter||b===shooter)&&(b.vx-a.vx)*nx+(b.vz-a.vz)*nz<-.1)contacts++;
+    rebound(a,b,nx,nz,overlap);
+  };
+  game.recordBounce=(ball,...args)=>{if(ball===shooter)rails++;bounce(ball,...args);};
+  assert.ok(game.shoot(0,-1,1));
+  for(let i=0;i<2400&&game.phase==='moving';i++){
+    assert.equal(game.wildBall,shooter);assert.equal(game.charge,5);assert.equal(game.launchCandidate(),null);game.step();
+  }
+  assert.ok(contacts>=3);assert.ok(rails>=2);assert.equal(game.phase,'ready');
+  assert.equal(game.charge,4);assert.equal(game.score,0);assert.equal(game.wildBall,undefined);
+});
+
+test('Joker can match Nimbus into a normal Quasar chain Ultimate',()=>{
+  const game=new PoolGame({random:()=>0,automaticJourney:false});game.charge=5;
+  game.balls.push(game.createBall(1024,0,1.6),game.createBall(2048,0,-.7));
+  assert.ok(game.shoot(0,-1,.65));
+  for(let i=0;i<300&&!game.ultimateCount;i++)game.step();
+  assert.deepEqual(game.mergeEvents.map(e=>[e.value,e.award]),[[2048,4096],[4096,8192]]);
+  assert.ok(game.mergeEvents.at(-1).shockwave.ultimate);assert.equal(game.charge,2);assert.ok(game.ultimateProtectionFor>0);
+  assert.equal(game.ultimateCount,1);settle(game);assert.equal(game.score,12288);
 });
 
 test('charged bank survives the rail, doubles even late Ultimate points and never recharges itself', () => {
@@ -173,6 +212,11 @@ test('charged bank survives the rail, doubles even late Ultimate points and neve
   assert.equal(ultimate.value, 4096);
   assert.equal(ultimate.award, 8192);
   assert.equal(game.score, 8208);
+  settle(game);
+  assert.equal(game.charge, 2);
+  assert.ok(game.shoot(0, -1, .5));
+  assert.equal(game.shot.setup, true);
+  assert.equal(game.shot.charge, 0);
   settle(game);
   assert.equal(game.charge, 2);
   assert.ok(game.shoot(0, -1, .5));

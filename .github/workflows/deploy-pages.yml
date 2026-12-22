@@ -1,4 +1,4 @@
-name: Deploy Blobquake to GitHub Pages
+name: Deploy Big Blob Merge to GitHub Pages
 
 on:
   push:

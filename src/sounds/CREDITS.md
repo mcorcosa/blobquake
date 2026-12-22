@@ -1,4 +1,4 @@
-# Blobquake listening trial
+# Big Blob Merge listening trial
 
 These are the owner's selected mono audition clips from Freesound HQ MP3 previews.
 The shortlist records all three recordings under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

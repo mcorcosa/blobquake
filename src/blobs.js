@@ -700,90 +700,77 @@ export function blobSupport(value, orientation) {
   return support;
 }
 
-export function drawBlobIcon(canvas, value, { revealed = true, sticker = false } = {}) {
-  const { color, light, finish } = evolution(value);
-  canvas.width = canvas.height = sticker ? 336 : 112;
-  const ctx = canvas.getContext('2d');
-  if (sticker) ctx.scale(3, 3);
-  const cx = 56, cy = 57;
-  if (revealed && !sticker) {
-    const glow = ctx.createRadialGradient(cx, 98, 3, cx, 98, 46);
-    glow.addColorStop(0, color + 'bb');
-    glow.addColorStop(.72, color + '35');
-    glow.addColorStop(1, color + '00');
-    ellipse(ctx, cx, 98, 45, 12, glow);
-  }
-  if (!revealed) {
-    ellipse(ctx, cx, 56.5, 42, 41.5, '#71537e');
+// Offline assets are cut from actual game-engine renders (see the portrait
+// baker). No extra WebGL context, readback or face generation at HUD time.
+const atlasCellSize=256;
+const portraitAtlases=[
+  {url:new URL('./blob-portraits.webp',import.meta.url),image:null,ready:false,failed:false},
+  {url:new URL('./blob-portraits-evolved.webp',import.meta.url),image:null,ready:false,failed:false},
+];
+const pendingPortraits=new Map();
+
+export function portraitAtlasCell(value,sticker=false) {
+  const index=Math.max(0,Math.min(10,Math.log2(value)-1))+(sticker?12:0);
+  return {x:index%6*atlasCellSize,y:Math.floor(index/6)*atlasCellSize,size:atlasCellSize};
+}
+
+export function portraitEvolutionBlend(stage=0) {
+  return Math.max(0,Math.min(1,(1-.875**stage)/(1-.875**6)));
+}
+
+function paintPortrait(canvas,options) {
+  const {value,revealed,sticker,stage}=options;
+  const ctx=canvas.getContext('2d');
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const base=portraitAtlases[0],boosted=portraitAtlases[1];
+  if(!revealed||!base.ready) {
+    ctx.save();ctx.scale(canvas.width/112,canvas.height/112);
+    ellipse(ctx,56,56.5,42,41.5,'#71537e');ctx.restore();
     return;
   }
-  const bodyFill = ctx.createRadialGradient(cx - 14, cy - 22, 2, cx + 3, cy + 5, 47);
-  bodyFill.addColorStop(0, colorMix(color, light, finish === 'smoked' ? .26 : .62));
-  bodyFill.addColorStop(.47, color);
-  bodyFill.addColorStop(.84, colorMix(color, '#101e37', .50));
-  bodyFill.addColorStop(1, colorMix(color, light, .42));
-  ctx.fillStyle = bodyFill;
-  ctx.beginPath();
-  ctx.moveTo(14, 58);
-  ctx.bezierCurveTo(14, 32, 32, 15, 56, 15);
-  ctx.bezierCurveTo(80, 15, 98, 32, 98, 58);
-  ctx.bezierCurveTo(98, 86, 80, 98, 56, 98);
-  ctx.bezierCurveTo(32, 98, 14, 86, 14, 58);
-  ctx.closePath();
-  if (sticker) {
-    ctx.strokeStyle = '#fff9ed';
-    ctx.lineWidth = 8;
-    ctx.stroke();
+  const {x,y,size}=portraitAtlasCell(value,sticker);
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(base.image,x,y,size,size,0,0,canvas.width,canvas.height);
+  if(stage>0&&boosted.ready) {
+    ctx.save();ctx.globalAlpha=portraitEvolutionBlend(stage);
+    ctx.drawImage(boosted.image,x,y,size,size,0,0,canvas.width,canvas.height);ctx.restore();
   }
-  ctx.fill();
-  ctx.strokeStyle = colorMix(color, light, .65);
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  ctx.save();
-  ctx.clip();
-  const innerGlow = ctx.createRadialGradient(cx + 2, 91, 4, cx + 2, 91, 43);
-  innerGlow.addColorStop(0, light + (finish === 'smoked' ? '86' : 'd0'));
-  innerGlow.addColorStop(.46, color + '75');
-  innerGlow.addColorStop(1, color + '00');
-  ellipse(ctx, cx + 2, 91, 44, 37, innerGlow);
-  if (finish === 'opal') {
-    const pearl=ctx.createLinearGradient(14,32,98,86);
-    pearl.addColorStop(0,'#9debee45');pearl.addColorStop(.52,'#dbb2fa55');pearl.addColorStop(1,'#f8d7a145');
-    ctx.fillStyle=pearl;ctx.fillRect(0,0,112,112);
+}
+
+function portraitNeedsAtlas(options) {
+  const [base,boosted]=portraitAtlases;
+  return options.revealed&&(!base.ready&&!base.failed||options.stage>0&&!boosted.ready&&!boosted.failed);
+}
+
+function repaintWaitingPortraits() {
+  // The pending slot stores only its latest requested value/stage. A swap,
+  // concealed tracker or restart invalidates the older pending draw.
+  for(const [canvas,options] of pendingPortraits) {
+    paintPortrait(canvas,options);
+    if(!portraitNeedsAtlas(options))pendingPortraits.delete(canvas);
   }
-  if (finish === 'cosmic') {
-    ctx.save();
-    ctx.lineCap = 'round';
-    for (const [width, tint] of [[17, '#b8ff3945'], [8, '#d7ff52ba'], [3, '#efff91e8']]) {
-      ctx.lineWidth = width;
-      ctx.strokeStyle = tint;
-      ctx.beginPath();
-      ctx.moveTo(9, 96);
-      ctx.bezierCurveTo(36, 76, 82, 98, 96, 60);
-      ctx.bezierCurveTo(107, 30, 60, 42, 74, 15);
-      ctx.stroke();
-    }
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#d7ff52a0';
-    ctx.beginPath();
-    ctx.moveTo(22, 78);
-    ctx.bezierCurveTo(6, 55, 24, 44, 43, 41);
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.drawImage(drawFace(value), cx - 33, cy - 25, 66, 54);
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(255,255,255,.87)';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(23, 45);
-  ctx.quadraticCurveTo(30, 28, 44, 23);
-  ctx.stroke();
-  ctx.strokeStyle = light;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(29, 82);
-  ctx.quadraticCurveTo(47, 98, 69, 92);
-  ctx.stroke();
+}
+
+function preparePortraitAtlas(index) {
+  const atlas=portraitAtlases[index];
+  if(atlas.image||typeof Image==='undefined')return;
+  const image=new Image();atlas.image=image;
+  image.onload=()=>{
+    const finish=()=>{atlas.ready=true;repaintWaitingPortraits();};
+    if(image.decode)image.decode().then(finish,finish);else finish();
+  };
+  image.onerror=()=>{atlas.failed=true;repaintWaitingPortraits();};
+  image.src=atlas.url.href;
+}
+
+// Start the modest base atlas decode while the existing scene starts up.
+preparePortraitAtlas(0);
+
+export function drawBlobIcon(canvas,value,{revealed=true,sticker=false,stage=0}={}) {
+  const options={value,revealed,sticker,stage};
+  canvas.width=canvas.height=sticker?336:112;
+  pendingPortraits.delete(canvas);
+  if(revealed){preparePortraitAtlas(0);if(stage>0)preparePortraitAtlas(1);}
+  paintPortrait(canvas,options);
+  if(portraitNeedsAtlas(options)&&typeof Image!=='undefined')pendingPortraits.set(canvas,options);
 }

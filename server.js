@@ -34,4 +34,4 @@ createServer((request, response) => {
     response.writeHead(404);
     response.end('Not found');
   }
-}).listen(port, '127.0.0.1', () => console.log(`Merge Pool 3D · http://localhost:${port}`));
+}).listen(port, '127.0.0.1', () => console.log(`Big Blob Merge · http://localhost:${port}`));

@@ -1,3 +1,5 @@
+import {discoveryKey,tierDiscoveryKey} from './save.js';
+
 // Owner-approved 20 December lineup, from left to right.
 export const roster = Object.freeze([
   { value: 2, name: 'Sprout', color: '#d6fa4a', light: '#f5ff9b', personality: 'excitable' },
@@ -17,7 +19,6 @@ export const maxEvolution = roster.at(-1).value;
 const byValue = new Map(roster.map(entry => [entry.value, entry]));
 export const evolution = value => byValue.get(value) ?? roster[0];
 export const isEvolution = value => byValue.has(value);
-const discoveryKey = 'blobquake-discoveries-v1';
 
 export function loadDiscoveries(storage) {
   try {
@@ -37,7 +38,6 @@ export function saveDiscoveries(storage, discoveries) {
 // Stage is the exact number of completed Ultimate merges in the run;
 // the player-facing tier is stage + 1. Keep this ledger independent of the
 // original 11-species tracker and achievement save.
-const tierDiscoveryKey = 'blobquake-tier-discoveries-v1';
 export const tierDiscoveryId = (value,stage) => `${value}:${stage}`;
 export function parseTierDiscovery(id) {
   if(typeof id!=='string')return null;
